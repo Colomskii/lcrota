@@ -39,8 +39,6 @@ Some functions and views are restricted by account role. Features are subject to
 - Account creation and privileged account operations use a server-side Netlify Function.
 - Audit records are intended to be append-only for application users, with viewing restricted to administrators.
 
-**Audit limitation:** the current audit mechanism is initiated by the client application. It is useful for operational traceability, but it is **not a tamper-proof, server-enforced audit trail**: an otherwise authorised direct Firestore write may bypass the client logger. Do not describe the app as independently certified or fully compliant with any regulatory standard on the basis of this feature alone.
-
 ### Data protection
 
 The application handles identifiable workforce and payroll information. Follow the organisation's applicable data-protection, retention, access-control and incident-response procedures. Avoid using real personal information in test data, screenshots, GitHub issues or pull requests.
