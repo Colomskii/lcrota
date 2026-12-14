@@ -3411,3 +3411,19 @@ textarea::placeholder {
     outline-offset: 2px;
   }
 }
+
+/* Desktop secondary navigation follows the browser colour preference. */
+@media screen and (min-width: 769px) and (prefers-color-scheme: light) {
+  .auth-actions-editor .editor-right-actions > .upcoming-shifts-sidebar-toggle {
+    appearance: none;
+    -webkit-appearance: none;
+    color-scheme: light;
+    background: #e5e5e5;
+    border-color: #a0a0a0;
+    color: #333;
+    -webkit-text-fill-color: #333;
+  }
+  .auth-actions-editor .editor-right-actions > .upcoming-shifts-sidebar-toggle:hover {
+    background: #d5d5d5;
+  }
+}

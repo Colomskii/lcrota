@@ -3217,11 +3217,11 @@ function App() {
         addSectionHeading("Sickness Absence");
         addNote("*Information only - Sickness hours are excluded from Accounted hours and Variance calculation.");
 
-        periodSickness
-          .slice()
-          .sort((a, b) => a.startDate.localeCompare(b.startDate) ||
-            (a.displayName || "").localeCompare(b.displayName || ""))
-          .forEach((record) => {
+        const sortedSickness = periodSickness.slice().sort((a, b) =>
+          a.startDate.localeCompare(b.startDate) ||
+          (a.displayName || "").localeCompare(b.displayName || ""));
+        const lastSicknessIndex = new Map(sortedSickness.map((record, index) => [record.employeeId, index]));
+        sortedSickness.forEach((record, index) => {
             const fullPeriodDays = getAnnualLeaveDateIds(record.startDate, record.endDate).length;
             const allConfirmedEntries = Object.entries(record.absenceHoursByDate || {});
             const periodShifts = allConfirmedEntries
@@ -3277,6 +3277,40 @@ function App() {
             } else {
               addNote("No confirmed missed scheduled shifts within this payroll period.");
               cursorY += 3;
+            }
+
+            // Show the period-wide combined figure once per employee, not once
+            // per absence episode. Never feed it back into payable payroll hours.
+            const previewRow = previewByEmployee.get(record.employeeId);
+            if (lastSicknessIndex.get(record.employeeId) === index && previewRow &&
+                Number.isFinite(previewRow.accountedHours) && Number.isFinite(previewRow.sicknessHours)) {
+              const accounted = previewRow.accountedHours;
+              const sick = previewRow.sicknessHours;
+              pdf.setFont("helvetica", "normal");
+              pdf.setFontSize(8.5);
+              const explanation = pdf.splitTextToSize(
+                `${displayName}: Accounted hours (${formatPayrollHours(accounted)}) + confirmed sickness hours (${formatPayrollHours(sick)}) for this payroll period (information only):`,
+                contentWidth - 4
+              );
+              pdf.setFont("helvetica", "bold");
+              pdf.setFontSize(9);
+              const totalLines = pdf.splitTextToSize(
+                `TOTAL ACCOUNTED HOURS INCLUDING SICKNESS: ${formatPayrollHours(accounted + sick).toUpperCase()}`,
+                contentWidth - 8
+              );
+              const highlightHeight = totalLines.length * 4 + 4;
+              ensureSpace(explanation.length * 4 + highlightHeight + 6);
+              pdf.setFont("helvetica", "normal");
+              pdf.setFontSize(8.5);
+              pdf.text(explanation, margin + 4, cursorY);
+              cursorY += explanation.length * 4;
+              pdf.setFillColor(255, 240, 179);
+              pdf.rect(margin + 4, cursorY - 1, contentWidth - 4, highlightHeight, "F");
+              pdf.setFont("helvetica", "bold");
+              pdf.setFontSize(9);
+              pdf.text(totalLines, margin + 6, cursorY + 3);
+              cursorY += highlightHeight + 5;
+              pdf.setFont("helvetica", "normal");
             }
           });
       }
