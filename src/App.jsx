@@ -611,6 +611,33 @@ function RotaStaffPicker({ value = [], onChange, employees = [], label = "Staff 
 }
 
 function App() {
+  // Store a device-local presentation preference; never write it to Firebase.
+  const [rotaTheme, setRotaTheme] = useState(() => {
+    try { return localStorage.getItem("longcroft-rota-theme") === "dark" ? "dark" : "light"; }
+    catch { return "light"; }
+  });
+  useEffect(() => {
+    document.documentElement.setAttribute("data-rota-theme", rotaTheme);
+    try { localStorage.setItem("longcroft-rota-theme", rotaTheme); } catch { /* Private browsing / storage restrictions. */ }
+  }, [rotaTheme]);
+  const themeToggle = (
+    <button type="button" className="theme-toggle"
+      aria-label={rotaTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+      title={rotaTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+      aria-pressed={rotaTheme === "dark"}
+      onClick={() => setRotaTheme(previous => previous === "dark" ? "light" : "dark")}>
+      {rotaTheme === "dark" ? (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+          <path d="M20.8 15.1A9 9 0 0 1 8.9 3.2 9 9 0 1 0 20.8 15.1Z" />
+        </svg>
+      )}
+    </button>
+  );
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditEntries, setAuditEntries] = useState([]);
   const [auditCursor, setAuditCursor] = useState(null);
@@ -5033,6 +5060,7 @@ function App() {
     return (
       <main className="page">
         <section className="login-panel">
+          <div className="login-theme-row">{themeToggle}</div>
           {/* <h1>LONGCROFT</h1> */}
             <img
               src={lcMonogram}
@@ -5154,7 +5182,8 @@ function App() {
       <section className="rota-paper">
         <header className="rota-header">
           <div className="auth-bar">
-            <span>
+            <span className="auth-identity">
+              <span>
               Logged in as:{" "}
               <strong>
                 {isLegacyAdmin
@@ -5163,6 +5192,8 @@ function App() {
                     ? "user"
                     : userProfile?.displayName || userProfile?.username || accountRole}
               </strong>
+              </span>
+              {themeToggle}
             </span>
           <div className={`auth-actions ${isEditor && adminView !== "payroll" ? "auth-actions-editor" : ""}`}>
             {!isIndividualStaff && (adminView === "weekly" || adminView === "base" || adminView === "payroll") && (
@@ -7291,7 +7322,7 @@ function App() {
           <aside className="upcoming-shifts-sidebar vacancies-sidebar" role="dialog" aria-modal="true" aria-label="Vacant shifts">
             <div className="upcoming-shifts-sidebar-header">
               <div>
-                <h2 style={{ color: "#555" }}>Shift Vacancies</h2>
+                <h2 style={{ color: "var(--rota-muted-text, #555)" }}>Shift Vacancies</h2>
                 <p>Unfilled shifts on published live rotas. Contact senior staff to claim a shift.</p>
               </div>
               <button
@@ -7563,7 +7594,7 @@ function App() {
 
             {archiveCandidate.authUid ? (
               archiveCandidate.accountEnabled === false || archiveLoginDisabled ? (
-                <p style={{ color: "#555", fontSize: "0.92rem" }}>
+                <p style={{ color: "var(--rota-muted-text, #555)", fontSize: "0.92rem" }}>
                   This employee's login {archiveLoginDisabled ? "has now been disabled" : "is already disabled"}.
                 </p>
               ) : (
@@ -7572,17 +7603,17 @@ function App() {
                     onChange={(event) => setArchiveDisableLogin(event.target.checked)}
                     style={{ width: 18, height: 18, flex: "0 0 auto", marginTop: 2 }} />
                   <span>Disable this employee's login account before archiving
-                    <small style={{ display: "block", fontWeight: 400, color: "#555", marginTop: 4 }}>
+                    <small style={{ display: "block", fontWeight: 400, color: "var(--rota-muted-text, #555)", marginTop: 4 }}>
                       Leave unchecked to archive their staff record without changing login access.
                     </small>
                   </span>
                 </label>
               )
             ) : (
-              <p style={{ color: "#555", fontSize: "0.92rem" }}>No login account is linked to this employee.</p>
+              <p style={{ color: "var(--rota-muted-text, #555)", fontSize: "0.92rem" }}>No login account is linked to this employee.</p>
             )}
 
-            {archiveError && <p role="alert" style={{ color: "#a00020", fontWeight: 600 }}>{archiveError}</p>}
+            {archiveError && <p role="alert" style={{ color: "var(--rota-error-text, #a00020)", fontWeight: 600 }}>{archiveError}</p>}
             <div className="buttonRow" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
               <button type="button" className="continueButton" onClick={closeArchiveEmployeeDialog}
                 disabled={archiveSubmitting}>Cancel</button>

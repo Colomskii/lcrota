@@ -3412,18 +3412,655 @@ textarea::placeholder {
   }
 }
 
-/* Desktop secondary navigation follows the browser colour preference. */
-@media screen and (min-width: 769px) and (prefers-color-scheme: light) {
-  .auth-actions-editor .editor-right-actions > .upcoming-shifts-sidebar-toggle {
+/* Desktop secondary navigation retains the approved grey styling in light mode. */
+@media screen and (min-width: 769px) {
+  :where(html:not([data-rota-theme="dark"])) .auth-actions-editor .editor-right-actions > .upcoming-shifts-sidebar-toggle {
     appearance: none;
     -webkit-appearance: none;
-    color-scheme: light;
-    background: #e5e5e5;
-    border-color: #a0a0a0;
-    color: #333;
-    -webkit-text-fill-color: #333;
+    color-scheme: dark;
+    background: #686868;
+    border-color: #707070;
+    color: #fff;
+    -webkit-text-fill-color: #fff;
   }
-  .auth-actions-editor .editor-right-actions > .upcoming-shifts-sidebar-toggle:hover {
-    background: #d5d5d5;
+  :where(html:not([data-rota-theme="dark"])) .auth-actions-editor .editor-right-actions > .upcoming-shifts-sidebar-toggle:hover {
+    background: #565656;
   }
 }
+
+
+/* Dark theme colour overrides — derived from the existing component styles. */
+@media screen {:where(html[data-rota-theme="dark"]) body {
+  background: #141414;
+  color: #ededed;
+}
+
+:where(html[data-rota-theme="dark"]) input::placeholder,
+:where(html[data-rota-theme="dark"]) textarea::placeholder {
+  color: #b0b0b0;
+}
+
+:where(html[data-rota-theme="dark"]) .rota-paper {
+  background: #202020;
+}
+
+:where(html[data-rota-theme="dark"]) .rota-table {
+  border-collapse: collapse;
+  background: #202020;
+}
+
+:where(html[data-rota-theme="dark"]) .rota-table th,
+:where(html[data-rota-theme="dark"]) .rota-table td {
+  border: 1px solid #626262;
+}
+
+:where(html[data-rota-theme="dark"]) .empty-cell {
+  color: #a6a6a6;
+}
+
+:where(html[data-rota-theme="dark"]) .vacant {
+  color: #ff8b9b;
+}
+
+:where(html[data-rota-theme="dark"]) .note {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .editor-panel {
+  border: 1px solid #626262;
+  background: #282828;
+}
+
+:where(html[data-rota-theme="dark"]) .editor-panel select,
+:where(html[data-rota-theme="dark"]) .editor-panel input,
+:where(html[data-rota-theme="dark"]) .editor-panel textarea {
+  border: 1px solid #626262;
+}
+
+:where(html[data-rota-theme="dark"]) .editor-actions .danger {
+  color: white;
+  background: #b00020;
+  border: 1px solid #800018;
+}
+
+:where(html[data-rota-theme="dark"]) .clickable-cell:hover {
+  background: #42391d;
+}
+
+:where(html[data-rota-theme="dark"]) .selected-cell {
+  background: #233b55;
+}
+
+:where(html[data-rota-theme="dark"]) .login-panel {
+  background: #202020;
+}
+:where(html[data-rota-theme="dark"]) .login-panel h1,
+:where(html[data-rota-theme="dark"]) .login-panel h2,
+:where(html[data-rota-theme="dark"]) .rota-header h1,
+:where(html[data-rota-theme="dark"]) .rota-header h2,
+:where(html[data-rota-theme="dark"]) .rota-header h3,
+:where(html[data-rota-theme="dark"]) .editor-panel h2,
+:where(html[data-rota-theme="dark"]) .base-editor-title {
+  color: #ededed !important;
+}
+@media (max-width: 768px) {
+
+  :where(html[data-rota-theme="dark"]) .mobile-day-card {
+    border: 1px solid #57524b;
+    background: #282828;
+  }
+
+  :where(html[data-rota-theme="dark"]) .mobile-day-card h4 {
+    background: #41403d;
+    border-bottom: 1px solid #57524b;
+  }
+
+  :where(html[data-rota-theme="dark"]) .mobile-shift-card {
+    border: 0;
+    border-bottom: 1px solid #514c44;
+    background: transparent;
+    color: inherit;
+  }
+
+  :where(html[data-rota-theme="dark"]) .mobile-shift-card:last-child {
+    border-bottom: 0;
+  }
+
+  :where(html[data-rota-theme="dark"]) .selected-cell {
+    background: #233b55;
+  }
+}
+
+:where(html[data-rota-theme="dark"]) .modalOverlay {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+:where(html[data-rota-theme="dark"]) .modal {
+  background: #262626;
+}
+
+:where(html[data-rota-theme="dark"]) .modal h2 {
+  color: #ededed;
+}
+
+:where(html[data-rota-theme="dark"]) .modal p {
+  color: #dedede;
+}
+
+:where(html[data-rota-theme="dark"]) .dangerButton {
+  background: #c62828;
+  color: white;
+  border: none;
+}
+
+:where(html[data-rota-theme="dark"]) .dangerButton:hover {
+  background: #a91f1f;
+}
+
+:where(html[data-rota-theme="dark"]) .continueButton {
+  background: #222;
+  color: white;
+  border: none;
+}
+
+:where(html[data-rota-theme="dark"]) .continueButton:hover {
+  background: #444;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-count {
+  background: #7a1f2b;
+  color: white;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-warning {
+  border: 2px solid #a56a00;
+  background: #503c16;
+  color: #ffe1a0;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-sidebar-backdrop {
+  background: rgba(0, 0, 0, 0.32);
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-sidebar {
+  background: #202020;
+  color: #ededed;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-sidebar-header {
+  border-bottom: 1px solid #57524b;
+  background: #41403d;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-sidebar-header p {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-close {
+  border: 0;
+  background: transparent;
+  color: #ededed;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-item {
+  border: 1px solid #57524b;
+  background: #282828;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-delete {
+  border: 0;
+  background: transparent;
+  color: #ff8b9b;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-item-note {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-empty {
+  border: 1px dashed #626262;
+  background: #282828;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-form {
+  border-top: 1px solid #57524b;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-form input {
+  border: 1px solid #626262;
+}
+
+:where(html[data-rota-theme="dark"]) .optional-text {
+  color: #b7b7b7;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-page-header p {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-section-heading p,
+:where(html[data-rota-theme="dark"]) .payroll-period-panel > p {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-employee-count {
+  border: 1px solid #57524b;
+  background: #41403d;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-empty {
+  border: 1px dashed #626262;
+  background: #282828;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-employee-table {
+  border-collapse: collapse;
+  background: #282828;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-employee-table th,
+:where(html[data-rota-theme="dark"]) .payroll-employee-table td {
+  border: 1px solid #57524b;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-employee-table th {
+  background: #41403d;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-status.active {
+  background: #253e2b;
+  color: #a6d9ab;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-status.inactive {
+  background: #303030;
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-row-actions .danger {
+  color: white;
+  background: #b00020;
+  border: 1px solid #800018;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-shift-key {
+  border: 1px solid #57524b;
+  background: #202020;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-warning {
+  border: 2px solid #a56a00;
+  background: #503c16;
+  color: #ffe1a0;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-positive {
+  color: #a6d9ab;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-negative {
+  color: #ff9797;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-mode-button {
+  border: 1px solid #696969 !important;
+  background: #2f2f2f !important;
+  color: #f5f5f5 !important;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-mode-button:hover {
+  background: #444 !important;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-mode-button.active-tab {
+  background: #41403d !important;
+  color: #ededed !important;
+  border: 3px solid #2b6cb0 !important;
+}
+
+:where(html[data-rota-theme="dark"]) .name-suggestion {
+  border: 1px solid #c79a3b;
+  background: #493b21;
+  color: #f4dfad;
+}
+
+:where(html[data-rota-theme="dark"]) .name-suggestion-actions button {
+  border: 1px solid #696969;
+  background: #2f2f2f;
+  color: #fff;
+}
+
+:where(html[data-rota-theme="dark"]) .name-suggestion-actions button.secondary {
+  background: transparent;
+  color: #ededed;
+}
+
+:where(html[data-rota-theme="dark"]) .payroll-adjustment-employees {
+  border: 1px solid #57524b;
+  background: #202020;
+}
+
+:where(html[data-rota-theme="dark"]) .clickable-day-heading:hover {
+  background: #42391d;
+}
+
+:where(html[data-rota-theme="dark"]) .day-note {
+  border-top: 1px solid #625c53;
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .rota-table th .day-note,
+:where(html[data-rota-theme="dark"]) .mobile-day-card h4 .day-note {
+  border-top: 1px solid #625c53;
+  color: #ededed;
+}
+:where(html[data-rota-theme="dark"]) .annual-leave-hours-panel {
+  border: 1px solid #57524b;
+  background: #282828;
+}
+:where(html[data-rota-theme="dark"]) .annual-leave-hours-heading span { color: #b7b7b7; }
+:where(html[data-rota-theme="dark"]) .annual-leave-hours-total {
+  border-top: 1px solid #514c44;
+}
+:where(html[data-rota-theme="dark"]) .annual-leave-edit,
+:where(html[data-rota-theme="dark"]) .annual-leave-history-toggle,
+:where(html[data-rota-theme="dark"]) .annual-leave-cancel-edit {
+  border: 0;
+  background: transparent;
+  color: #a1ceff;
+}
+:where(html[data-rota-theme="dark"]) .annual-leave-history-toggle {
+  border: 1px solid #57524b;
+  background: #282828;
+  color: #dedede;
+}
+:where(html[data-rota-theme="dark"]) .annual-leave-cancel-edit {
+  border: 1px solid #626262;
+  background: #282828;
+  color: #dedede;
+}
+:where(html[data-rota-theme="dark"]) .annual-leave-hours-row .annual-leave-hours-evidence {
+  border-left: 3px solid #8b8b8b;
+  background: #292929;
+  color: #bdbdbd;
+}
+:where(html[data-rota-theme="dark"]) .annual-leave-hours-row .annual-leave-hours-evidence.review {
+  border-left-color: #a56a00;
+  background: #503c16;
+  color: #ffe1a0;
+}
+
+:where(html[data-rota-theme="dark"]) .annual-leave-history-first::before {
+  border-top: 2px solid #57524b;
+}
+
+:where(html[data-rota-theme="dark"]) .viewer-upcoming-shifts {
+  border: 1px solid #57524b;
+  background: #282828;
+}
+
+:where(html[data-rota-theme="dark"]) .viewer-upcoming-shifts-header h2 {
+  color: #ededed;
+}
+
+:where(html[data-rota-theme="dark"]) .viewer-upcoming-shifts-header p {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .viewer-employee-select select {
+  border: 1px solid #686868;
+  background: #2f2f2f;
+  color: #fff;
+}
+
+:where(html[data-rota-theme="dark"]) .viewer-employee-select select:hover {
+  background: #383838;
+}
+
+:where(html[data-rota-theme="dark"]) .viewer-employee-select select option {
+  background: #2f2f2f;
+  color: #fff;
+}
+
+:where(html[data-rota-theme="dark"]) .viewer-shifts-status {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .viewer-shift-item {
+  border: 1px solid #514c44;
+  background: #202020;
+}
+
+:where(html[data-rota-theme="dark"]) .viewer-shift-note {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .upcoming-shifts-sidebar-backdrop {
+  background: rgba(0, 0, 0, 0.32);
+}
+
+:where(html[data-rota-theme="dark"]) .upcoming-shifts-sidebar {
+  background: #202020;
+  color: #ededed;
+}
+
+:where(html[data-rota-theme="dark"]) .upcoming-shifts-sidebar-header {
+  border-bottom: 1px solid #57524b;
+  background: #41403d;
+}
+
+:where(html[data-rota-theme="dark"]) .upcoming-shifts-sidebar-header p {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .upcoming-shifts-close {
+  border: 0;
+  background: transparent;
+  color: #ededed;
+}
+:where(html[data-rota-theme="dark"]) .account-username{color:#bdbdbd}
+:where(html[data-rota-theme="dark"]) .account-password-required{background:#503c16;color:#f5d395}:where(html[data-rota-theme="dark"]) .account-manager-heading p{color:#bdbdbd}
+:where(html[data-rota-theme="dark"]) .account-manager-form input,:where(html[data-rota-theme="dark"]) .account-manager-form select{border:1px solid #626262}
+:where(html[data-rota-theme="dark"]) .account-gate-message{color:#bdbdbd}:where(html[data-rota-theme="dark"]) .account-signout-link{background:transparent;border:0;color:#a1ceff}
+
+:where(html[data-rota-theme="dark"]) .account-login-summary {
+  border: 1px solid #57524b;
+  background: #202020;
+}
+
+:where(html[data-rota-theme="dark"]) .account-summary-label {
+  color: #bdbdbd;
+}
+
+:where(html[data-rota-theme="dark"]) .employee-editor-modal textarea,
+:where(html[data-rota-theme="dark"]) .employee-editor-modal input,
+:where(html[data-rota-theme="dark"]) .employee-editor-modal select {
+  border: 1px solid #626262;
+}
+
+:where(html[data-rota-theme="dark"]) .previous-shifts-first::before {
+  border-top: 2px solid #57524b;
+}
+:where(html[data-rota-theme="dark"]) .staff-archive-divider {
+  border-top: 2px solid #57524b;
+}
+:where(html[data-rota-theme="dark"]) .staff-archive-section {
+  border-top: 1px solid #57524b;
+}
+:where(html[data-rota-theme="dark"]) .annual-leave-form .annual-leave-retrospective-toggle {
+  border: 1px solid #57524b;
+  background: #262626;
+}
+:where(html[data-rota-theme="dark"]) .payroll-range-shortcuts button { color: #dbdbdb; background-color: #444; border: 1px solid #444; color: #fff; }
+:where(html[data-rota-theme="dark"]) .contract-history-panel { border: 1px solid var(--border, #514c44); }
+:where(html[data-rota-theme="dark"]) .delete-scheduled-week-button { background: #842d35; color: #fff; border: 1px solid #a64950; }
+:where(html[data-rota-theme="dark"]) .scheduled-week-panel .scheduled-open-button { background:#2a2a2a; color:#ededed; border:1px solid #626262; }
+:where(html[data-rota-theme="dark"]) .scheduled-week-panel .scheduled-open-button:hover:not(:disabled) { background:#323945; }
+:where(html[data-rota-theme="dark"]) .scheduled-preview-table { border-collapse:collapse; }
+:where(html[data-rota-theme="dark"]) .scheduled-preview-cell { border:0; background:transparent; color:inherit; }
+:where(html[data-rota-theme="dark"]) .scheduled-preview-selected { background:rgba(43,108,176,.07); }
+:where(html[data-rota-theme="dark"]) .scheduled-date-trigger { background: #202020; color: #fff; border: 1px solid #626262; }
+:where(html[data-rota-theme="dark"]) .scheduled-calendar-popover { border: 1px solid #626262; background: #282828; color: #ededed; }
+:where(html[data-rota-theme="dark"]) .scheduled-calendar-popover .rdp-root { --rdp-accent-background-color: #263f5c; }
+:where(html[data-rota-theme="dark"]) .scheduled-week-panel .scheduled-save-button {
+  color: #fff;
+  background: #292929;
+  border: 1px solid #696969;
+}
+:where(html[data-rota-theme="dark"]) .scheduled-week-panel .scheduled-save-button:hover:not(:disabled) { background: #414141; }
+:where(html[data-rota-theme="dark"]) .rota-staff-picker-field { border: 1px solid #626262; background: #202020; color: #fff; }
+:where(html[data-rota-theme="dark"]) .rota-staff-chip { background: #202020; color: #ededed; border: 1px solid #626262; }
+:where(html[data-rota-theme="dark"]) .rota-staff-chip-legacy { background: #493821; }
+:where(html[data-rota-theme="dark"]) .rota-staff-chip-remove { border: 0 !important; background: #464646 !important; color: #ededed !important; }
+:where(html[data-rota-theme="dark"]) .rota-staff-chip-remove:hover { background: #555555 !important; }
+:where(html[data-rota-theme="dark"]) .rota-staff-picker .rota-staff-search { border: none !important; background: transparent !important; color: #fff !important; }
+:where(html[data-rota-theme="dark"]) .rota-staff-search::placeholder { color: #bbb; }
+:where(html[data-rota-theme="dark"]) .rota-staff-options { background: #282828; border: 1px solid #686868; }
+:where(html[data-rota-theme="dark"]) .rota-staff-option { color: #ededed; background: transparent; border: 0; }
+:where(html[data-rota-theme="dark"]) .rota-staff-option:hover, :where(html[data-rota-theme="dark"]) .rota-staff-option.is-highlighted { background: #344454; }
+:where(html[data-rota-theme="dark"]) .rota-staff-option-initials { background: #303030; color: white; }
+:where(html[data-rota-theme="dark"]) .rota-staff-empty { color: #bdbdbd; }
+:where(html[data-rota-theme="dark"]) .rota-staff-hint { color: #e4c58c; }
+:where(html[data-rota-theme="dark"]) .section-load-notice, :where(html[data-rota-theme="dark"]) .payroll-load-guard, :where(html[data-rota-theme="dark"]) .rota-load-panel { background: #2d2923; border: 1px solid #544b3e; color: #e7ddd0; }
+:where(html[data-rota-theme="dark"]) .section-load-error { border-color: #ba867e; }
+:where(html[data-rota-theme="dark"]) .rota-staff-chip-shadow { border-color: #927a54; background: #493c28; }
+:where(html[data-rota-theme="dark"]) .rota-shadow-menu { background: #202020; border: 1px solid #8e8476; }
+:where(html[data-rota-theme="dark"]) .rota-shadow-menu button { color: #ededed; background: transparent; border: 0; }
+:where(html[data-rota-theme="dark"]) .rota-shadow-menu button:hover { background: #3e3932; }
+:where(html[data-rota-theme="dark"]) .employee-editor-modal .employee-editor-grid input,
+:where(html[data-rota-theme="dark"]) .employee-editor-modal .employee-editor-grid select {
+  border: 1px solid #626262;
+  background-color: #202020;
+  color: #fff;
+}
+:where(html[data-rota-theme="dark"]) .employee-editor-modal .employee-field-type small {
+  color: #bdbdbd;
+}
+:where(html[data-rota-theme="dark"]) .editor-panel .editor-grid select,
+:where(html[data-rota-theme="dark"]) .scheduled-shift-editor .editor-grid select {
+  border: 1px solid #626262;
+  background-color: #202020;
+  color: #fff;
+}
+:where(html[data-rota-theme="dark"]) .editor-panel .day-note-editor-grid select,
+:where(html[data-rota-theme="dark"]) .editor-panel .base-effective-select select {
+  border: 1px solid #626262;
+  background-color: #202020;
+  color: #fff;
+}
+:where(html[data-rota-theme="dark"]) .base-vacancy-field input { border: 1px solid #626262; background: #202020; color: #fff; }
+:where(html[data-rota-theme="dark"]) .base-effective-marquee { background: #202020; color: #fff; }
+:where(html[data-rota-theme="dark"]) .base-effective-marquee {
+  border: 0;
+  background: #202020;
+  color: #fff;
+}
+:where(html[data-rota-theme="dark"]) .base-version-panel .base-effective-dropdown-wrap > .base-effective-marquee {
+  border: none !important;
+  background: #202020 !important;
+}
+:where(html[data-rota-theme="dark"]) .base-version-panel .base-effective-marquee-text {
+  color: #fff;
+}
+:where(html[data-rota-theme="dark"]) .base-version-panel .base-effective-trigger {
+  border: 1px solid #626262;
+  background: #202020; color: #fff;
+}
+:where(html[data-rota-theme="dark"]) .base-effective-options { background: #202020;
+  border: 1px solid #626262;
+}
+:where(html[data-rota-theme="dark"]) .base-version-panel .base-effective-option {
+  border: 0; border-bottom: 1px solid #505050;
+  background: transparent; color: #ededed;
+}
+:where(html[data-rota-theme="dark"]) .base-version-panel .base-effective-option:hover,
+:where(html[data-rota-theme="dark"]) .base-version-panel .base-effective-option:focus-visible { background: #3e3932; }
+:where(html[data-rota-theme="dark"]) .base-version-panel .base-effective-option.is-selected { background: #34312d; }
+:where(html[data-rota-theme="dark"]) .base-version-panel .base-effective-select .base-effective-native-select {
+  border: 1px solid #626262;
+  background-color: #202020;
+  color: #fff;
+}
+:where(html[data-rota-theme="dark"]) .rota-load-panel .loading-signout-btn {
+  border: 1px solid #625c53;
+  background: #292929;
+  color: #ddd2c5;
+}
+:where(html[data-rota-theme="dark"]) .rota-load-panel .loading-signout-btn:hover {
+  background: #39352e;
+}
+:where(html[data-rota-theme="dark"]) .audit-backdrop { background:rgba(0,0,0,.55); }
+:where(html[data-rota-theme="dark"]) .audit-dialog { background:#202020; color:#ededed; border:1px solid #57524b; }
+:where(html[data-rota-theme="dark"]) .audit-item { background:#282828; border:1px solid #57524b; }
+:where(html[data-rota-theme="dark"]) .audit-item pre { background:#34312d; }
+:where(html[data-rota-theme="dark"]) .audit-error { color:#ff9797; }
+:where(html[data-rota-theme="dark"]) .payroll-page-header .staff-audit-button { background:#292929; color:#fff; border:1px solid #696969; }
+:where(html[data-rota-theme="dark"]) .payroll-page-header .staff-audit-button:hover { background:#414141; }
+:where(html[data-rota-theme="dark"]) .vacancies-refresh {
+  border: 1px solid #57524b;
+  background: #282828;
+  color: #ededed;
+}
+:where(html[data-rota-theme="dark"]) .vacancies-refresh:hover:not(:disabled) { background: #41403d; }
+:where(html[data-rota-theme="dark"]) .vacancies-summary { color: #bdbdbd; }
+:where(html[data-rota-theme="dark"]) .vacancies-slot-count { color: #ff8b9b; }
+:where(html[data-rota-theme="dark"]) .vacancies-error { color: #ff9797; }
+
+@media (min-width: 769px) {
+  :where(html[data-rota-theme="dark"]) .auth-actions-editor .editor-right-actions > .upcoming-shifts-sidebar-toggle {
+    border: 1px solid #303030;
+    background: #303030;
+    color: #ededed;
+  }
+  :where(html[data-rota-theme="dark"]) .auth-actions-editor .editor-right-actions > .upcoming-shifts-sidebar-toggle:hover {
+    background: #414141;
+  }
+}
+@media screen and (max-width: 768px) {
+  :where(html[data-rota-theme="dark"]) .rota-header .auth-actions button,
+  :where(html[data-rota-theme="dark"]) .rota-header .admin-tabs button,
+  :where(html[data-rota-theme="dark"]) .rota-header .week-nav button,
+  :where(html[data-rota-theme="dark"]) .rota-header select.week-select {
+    background-color: #242424;
+    color: #fff;
+    -webkit-text-fill-color: #fff;
+    border: 1px solid #171717;
+  }
+}
+}
+
+/* Persistent application theme. Screen-only: printed rotas and payroll PDFs retain their original palette. */
+@media screen {
+  html { color-scheme: light; --rota-muted-text: #555; --rota-error-text: #a00020; }
+  html[data-rota-theme="dark"] { color-scheme: dark; --rota-muted-text: #bdbdbd; --rota-error-text: #ff8b9b; background: #141414; }
+  .auth-identity { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+  .theme-toggle { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 24px; height: 24px; padding: 0 !important; border: 1px solid #aaa; border-radius: 50%; background: #e7e4df; color: #333; cursor: pointer; -webkit-appearance: none; appearance: none; }
+  .theme-toggle:hover { background: #d8d4cf; }
+  .theme-toggle:focus-visible { outline: 2px solid #2b6cb0; outline-offset: 3px; }
+  .theme-toggle svg { width: 13px; height: 13px; display: block; }
+  .login-theme-row { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+  html[data-rota-theme="dark"] .theme-toggle { background: #373737; color: #eee; border-color: #666; }
+  html[data-rota-theme="dark"] .theme-toggle:hover { background: #4a4a4a; }
+  html[data-rota-theme="dark"] .lc-monogram { filter: invert(1); }
+  html[data-rota-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+  html[data-rota-theme="dark"] textarea,
+  html[data-rota-theme="dark"] select { color-scheme: dark; }
+  html[data-rota-theme="dark"] .scheduled-preview-selected { background: rgba(100,160,230,.18); }
+  html[data-rota-theme="dark"] .auth-actions-editor .editor-right-actions > .upcoming-shifts-sidebar-toggle { color: #fff; -webkit-text-fill-color: #fff; color-scheme: dark; }
+  @media (max-width: 768px) {
+    .auth-bar > .auth-identity {
+      display: flex;
+      justify-content: flex-start;
+      align-items: center;
+      width: 100%;
+      box-sizing: border-box;
+      padding-inline: 0;
+    }
+    .auth-bar > .auth-identity > .theme-toggle {
+      margin: 0;
+      box-sizing: border-box;
+      flex-shrink: 0;
+    }
+  }
+}
+@media print { .theme-toggle, .login-theme-row { display: none !important; } }
