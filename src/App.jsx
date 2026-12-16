@@ -9,6 +9,7 @@ import {
   getDocs as firestoreGetDocs,
   getDocsFromServer as firestoreGetDocsFromServer,
   getDoc as firestoreGetDoc,
+  getDocFromServer,
   query,
   orderBy,
   doc,
@@ -799,6 +800,11 @@ function App() {
     : isLegacyViewer
       ? "viewer"
       : userProfile?.role || "staff";
+  // The Developer login intentionally retains the existing admin role.
+  // The server independently validates the authenticated Developer UID.
+  const isDeveloper = user?.email === "developer@longcroft.internal" &&
+    userProfile?.username === "developer" && accountRole === "admin" &&
+    userProfile?.accountEnabled === true && userProfile?.mustChangePassword !== true;
   const isAdmin = accountRole === "admin";
   const isSenior = accountRole === "senior" || accountRole === "editor";
   const isEditor = isAdmin || isSenior;
@@ -1163,7 +1169,6 @@ function App() {
 
       // The original admin/user accounts remain valid even without profile docs.
       if (
-        firebaseUser.email === "editor@longcroft.local" ||
         firebaseUser.email === "viewer@longcroft.local"
       ) {
         setUserProfileLoading(false);
@@ -1173,15 +1178,27 @@ function App() {
 
       setUserProfileLoading(true);
       try {
-        const profileSnapshot = await getDoc(doc(db, "users", firebaseUser.uid));
-        setUserProfile(
-          profileSnapshot.exists()
-            ? { id: profileSnapshot.id, ...profileSnapshot.data() }
-            : { role: "staff", employeeId: "", accountEnabled: true }
-        );
+        const profileSnapshot = await (firebaseUser.email === "editor@longcroft.local"
+          ? withReadDeadline(getDocFromServer(doc(db, "users", firebaseUser.uid)), "Admin profile read")
+          : getDoc(doc(db, "users", firebaseUser.uid)));
+        const profile = profileSnapshot.exists()
+          ? { id: profileSnapshot.id, ...profileSnapshot.data() }
+          : { role: "staff", employeeId: "", accountEnabled: true };
+        if (firebaseUser.email === "editor@longcroft.local") {
+          const tokenResult = await firebaseUser.getIdTokenResult();
+          const authTime = Number(tokenResult.claims.auth_time || 0);
+          if (profile.adminResetInProgress === true || authTime < (profile.adminSessionNotBefore || 0)) {
+            await signOut(auth);
+            alert("This Admin session is no longer valid. Please sign in again with the current password. If a reset is underway, contact the Developer.");
+            return;
+          }
+        }
+        setUserProfile(profile);
       } catch (error) {
         console.error("Failed to load user profile:", error);
-        setUserProfile({ role: "staff", employeeId: "", accountEnabled: true });
+        setUserProfile(firebaseUser.email === "editor@longcroft.local"
+          ? { accountEnabled: false }
+          : { role: "staff", employeeId: "", accountEnabled: true });
       } finally {
         setUserProfileLoading(false);
         setAuthLoading(false);
@@ -1855,14 +1872,18 @@ function App() {
 
   async function handleResetEmployeePassword() {
     if (!accountEmployee?.id) return;
-    if (temporaryPassword.length < 8) return alert("Temporary password must be at least 8 characters.");
+    if (accountEmployee.systemAdmin && !isDeveloper) return;
+    const minLength = accountEmployee.systemAdmin ? 12 : 8;
+    if (temporaryPassword.length < minLength) return alert(`Temporary password must be at least ${minLength} characters.`);
     if (!window.confirm(`Reset ${accountEmployee.displayName}'s password to the temporary password entered here?`)) return;
     setAccountActionLoading(true);
     try {
-      await callEmployeeAccountAction("resetPassword", { employeeId: accountEmployee.id, temporaryPassword });
+      await callEmployeeAccountAction(accountEmployee.systemAdmin ? "resetLegacyAdminPassword" : "resetPassword",
+        accountEmployee.systemAdmin ? { temporaryPassword } : { employeeId: accountEmployee.id, temporaryPassword });
       alert("Password reset. A new password will be required at next login.");
       setTemporaryPassword("");
-      await loadEmployees();
+      if (accountEmployee.systemAdmin) closeAccountManager();
+      else await loadEmployees();
     } catch (error) { console.error(error); alert(error.message); }
     finally { setAccountActionLoading(false); }
   }
@@ -1910,10 +1931,19 @@ function App() {
 
   async function handleForcedPasswordChange(event) {
     event.preventDefault();
-    if (newPassword.length < 8) return alert("New password must be at least 8 characters.");
+    const minLength = isLegacyAdmin ? 12 : 8;
+    if (newPassword.length < minLength) return alert(`New password must be at least ${minLength} characters.`);
     if (newPassword !== confirmNewPassword) return alert("The two new passwords do not match.");
     setPasswordChangeLoading(true);
     try {
+      if (isLegacyAdmin) {
+        await callOwnAccountAction("changeLegacyAdminPassword", { newPassword });
+        await signOut(auth);
+        setNewPassword("");
+        setConfirmNewPassword("");
+        alert("Password changed. Please sign in again with your new password.");
+        return;
+      }
       await updatePassword(user, newPassword);
       await callOwnAccountAction("completePasswordChange", {
         employeeId: linkedEmployeeId,
@@ -4000,7 +4030,8 @@ function App() {
   }
 
   useEffect(() => {
-    const individualProfileReady = isLegacyAdmin || isLegacyViewer || Boolean(userProfile);
+    const individualProfileReady = isLegacyViewer || Boolean(userProfile);
+    if (userProfile?.mustChangePassword || userProfile?.accountEnabled === false) return;
 
     if (user && !individualProfileReady) {
       return;
@@ -5057,8 +5088,8 @@ function App() {
         <h2>Choose a New Password</h2>
         <p className="account-gate-message">Your temporary password has been accepted. Choose your own password before continuing.</p>
         <form onSubmit={handleForcedPasswordChange}>
-          <label>New Password<input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength="8" autoComplete="new-password" required /></label>
-          <label>Confirm New Password<input type="password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} minLength="8" autoComplete="new-password" required /></label>
+          <label>New Password<input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={isLegacyAdmin ? 12 : 8} autoComplete="new-password" required /></label>
+          <label>Confirm New Password<input type="password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} minLength={isLegacyAdmin ? 12 : 8} autoComplete="new-password" required /></label>
           <button type="submit" disabled={passwordChangeLoading}>{passwordChangeLoading ? "Saving..." : "Set New Password"}</button>
         </form>
         <button type="button" className="account-signout-link" onClick={logout}>Sign Out</button>
@@ -6369,6 +6400,17 @@ function App() {
                 </span>
               </div>
 
+              {isDeveloper && (
+                <div className="payroll-employee-table-wrap employee-register-table-wrap">
+                  <table className="payroll-employee-table employee-register-table">
+                    <thead><tr><th>System Account</th><th>Access Role</th><th>Actions</th></tr></thead>
+                    <tbody><tr><td><strong>Admin</strong> (@admin)</td><td>Administrator</td>
+                      <td><div className="payroll-row-actions employee-register-actions">
+                        <button type="button" onClick={() => openAccountManager({ id: "system-admin", systemAdmin: true, authUid: "protected", displayName: "Admin (Manager)", username: "admin", accountRole: "admin" })}>Account</button>
+                      </div></td></tr></tbody>
+                  </table>
+                </div>
+              )}
               {employeesLoading ? (
                 <p className="loading-text">Loading employee register...</p>
               ) : employees.filter((employee) => !employee.archived).length === 0 ? (
@@ -6427,13 +6469,20 @@ function App() {
               )}
             </section>
 
-            {isAdmin && accountEmployee && (
+            {isAdmin && accountEmployee && (!accountEmployee.systemAdmin || isDeveloper) && (
               <div className="modalOverlay account-modal-overlay">
                 <div className="modal account-manager-modal">
                   <div className="account-manager-heading">
                     <div><h2>{accountEmployee.authUid ? "Manage Login" : "Create Login"}</h2><p>{accountEmployee.displayName}</p></div>
                     <button type="button" className="annual-leave-close" onClick={closeAccountManager} aria-label="Close login manager">×</button>
                   </div>
+                  {accountEmployee.systemAdmin ? (
+                    <div className="account-manager-form">
+                      <p>Protected management account. Resetting its password revokes existing sessions and requires a new password at next login.</p>
+                      <label>New Temporary Password<input type="password" value={temporaryPassword} onChange={(e) => setTemporaryPassword(e.target.value)} disabled={accountActionLoading} placeholder="Minimum 12 characters" autoComplete="new-password" /></label>
+                      <button type="button" onClick={handleResetEmployeePassword} disabled={accountActionLoading || temporaryPassword.length < 12}>Reset to Temporary Password</button>
+                    </div>
+                  ) : <>
                   <div className="account-login-summary">
                     <div>
                       <span className="account-summary-label">Login Account</span>
@@ -6476,6 +6525,7 @@ function App() {
                       <button type="button" onClick={handleResetEmployeePassword} disabled={accountActionLoading || temporaryPassword.length < 8}>Reset to Temporary Password</button>
                     </>)}
                   </div>
+                  </>}
                 </div>
               </div>
             )}

@@ -1,6 +1,6 @@
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
 // -----------------------------------------------------------------------------
 // Firebase Admin initialisation
@@ -59,7 +59,11 @@ async function getAuthenticatedCaller(request) {
 
   const token = authorization.slice(7);
 
-  return auth.verifyIdToken(token);
+  try {
+    return await auth.verifyIdToken(token, true);
+  } catch {
+    throw Object.assign(new Error("Your session is no longer valid. Please sign in again."), { statusCode: 401 });
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -73,6 +77,10 @@ async function requireAdmin(request) {
   const legacyAdmin = decoded.email === "editor@longcroft.local";
 
   if (legacyAdmin) {
+    const profile = (await db.collection("users").doc(decoded.uid).get()).data() || {};
+    if (profile.mustChangePassword || profile.adminResetInProgress || profile.accountEnabled === false || decoded.auth_time < (profile.adminSessionNotBefore || 0)) {
+      throw Object.assign(new Error("Sign in again or complete your password change."), { statusCode: 403 });
+    }
     return decoded;
   }
 
@@ -85,7 +93,7 @@ async function requireAdmin(request) {
     ? callerSnapshot.data()
     : null;
 
-  if (!callerProfile || callerProfile.role !== "admin") {
+  if (!callerProfile || callerProfile.role !== "admin" || callerProfile.accountEnabled === false || callerProfile.mustChangePassword === true) {
     const error = new Error("Administrator access is required.");
     error.statusCode = 403;
     throw error;
@@ -216,6 +224,99 @@ async function completeOwnPasswordChange(request) {
 // Netlify Function
 // -----------------------------------------------------------------------------
 
+const LEGACY_ADMIN_EMAIL = "editor@longcroft.local";
+const DEVELOPER_EMAIL = "developer@longcroft.internal";
+
+function accountError(message, statusCode) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+// Bind the privileged operation to the unique Firebase Auth identity for the
+// existing Developer login, not merely the shared admin role or a body field.
+async function requireDeveloper(request) {
+  const caller = await getAuthenticatedCaller(request);
+  if (caller.email !== DEVELOPER_EMAIL) {
+    throw accountError("Developer access is required.", 403);
+  }
+  const developer = await auth.getUserByEmail(DEVELOPER_EMAIL);
+  const profile = (await db.collection("users").doc(caller.uid).get()).data();
+  if (caller.uid !== developer.uid || developer.disabled ||
+      profile?.username !== "developer" || profile.role !== "admin" ||
+      profile.accountEnabled !== true || profile.mustChangePassword === true) {
+    throw accountError("Developer access is required.", 403);
+  }
+  return caller;
+}
+
+function adminPasswordAudit(caller, targetUid, action, mustChangePassword) {
+  return {
+    actorUid: caller.uid,
+    actorEmail: caller.email || "",
+    actorRole: "admin",
+    action,
+    targetPath: `users/${targetUid}`,
+    category: "account",
+    before: null,
+    after: { mustChangePassword },
+    createdAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function sessionCutoff() {
+  // auth_time has whole-second resolution. Exclude sessions created during the
+  // same second as revocation, even if this briefly requires a fresh login.
+  return Math.floor(Date.now() / 1000) + 1;
+}
+
+async function resetLegacyAdminPassword(request, body) {
+  const caller = await requireDeveloper(request);
+  const password = typeof body.temporaryPassword === "string" ? body.temporaryPassword : "";
+  if (password.length < 12) throw accountError("Temporary password must be at least 12 characters.", 400);
+  const target = await auth.getUserByEmail(LEGACY_ADMIN_EMAIL);
+  const ref = db.collection("users").doc(target.uid);
+  // Fail closed before touching Auth. If a later operation fails, Developer can
+  // retry the reset. Existing Admin sessions cannot clear this lock themselves.
+  await ref.set({ role: "admin", username: "admin", mustChangePassword: true,
+    adminResetInProgress: true, adminSessionNotBefore: sessionCutoff(),
+    passwordResetAt: new Date().toISOString() }, { merge: true });
+  await auth.updateUser(target.uid, { password });
+  await auth.revokeRefreshTokens(target.uid);
+  const batch = db.batch();
+  batch.set(ref, { adminResetInProgress: false, adminSessionNotBefore: sessionCutoff(),
+    mustChangePassword: true }, { merge: true });
+  batch.set(db.collection("auditLogs").doc(), adminPasswordAudit(caller, target.uid,
+    "resetLegacyAdminPassword", true));
+  await batch.commit();
+  return { ok: true, mustChangePassword: true };
+}
+
+async function changeLegacyAdminPassword(request, body) {
+  const caller = await getAuthenticatedCaller(request);
+  if (caller.email !== LEGACY_ADMIN_EMAIL) throw accountError("Admin access is required.", 403);
+  const password = typeof body.newPassword === "string" ? body.newPassword : "";
+  if (password.length < 12) throw accountError("New password must be at least 12 characters.", 400);
+  const ref = db.collection("users").doc(caller.uid);
+  // Serialize completion requests and lock database access until the new
+  // password, session revocation and audit entry have all been committed.
+  await db.runTransaction(async (transaction) => {
+    const profile = (await transaction.get(ref)).data();
+    if (profile?.mustChangePassword !== true || profile.adminResetInProgress === true ||
+        profile.accountEnabled === false || caller.auth_time < (profile.adminSessionNotBefore || 0)) {
+      throw accountError("Sign in with the temporary Admin password first.", 403);
+    }
+    transaction.set(ref, { adminResetInProgress: true, adminSessionNotBefore: sessionCutoff() }, { merge: true });
+  });
+  await auth.updateUser(caller.uid, { password });
+  await auth.revokeRefreshTokens(caller.uid);
+  const batch = db.batch();
+  batch.set(ref, { mustChangePassword: false, adminResetInProgress: false,
+    adminSessionNotBefore: sessionCutoff(), passwordChangedAt: new Date().toISOString() }, { merge: true });
+  batch.set(db.collection("auditLogs").doc(), adminPasswordAudit(caller, caller.uid,
+    "changeLegacyAdminPassword", false));
+  await batch.commit();
+  return { ok: true, mustChangePassword: false };
+}
+
 export default async (request) => {
   if (request.method !== "POST") {
     return jsonResponse(
@@ -255,6 +356,9 @@ export default async (request) => {
 
       return jsonResponse(result);
     }
+
+    if (action === "resetLegacyAdminPassword") return jsonResponse(await resetLegacyAdminPassword(request, body));
+    if (action === "changeLegacyAdminPassword") return jsonResponse(await changeLegacyAdminPassword(request, body));
 
     // Every remaining action is an administrator operation.
     const caller = await requireAdmin(request);
@@ -299,6 +403,10 @@ export default async (request) => {
       const temporaryPassword = String(
         body.temporaryPassword || ""
       );
+
+      if (["admin", "user", "developer"].includes(username)) {
+        return jsonResponse({ error: "This username is reserved for a system account." }, 409);
+      }
 
       if (username.length < 3) {
         return jsonResponse(
@@ -477,6 +585,12 @@ export default async (request) => {
       );
     }
 
+    const linkedAuth = await auth.getUser(employee.authUid);
+    const linkedProfile = (await db.collection("users").doc(employee.authUid).get()).data();
+    if (!linkedAuth.email?.endsWith("@longcroft.internal") || !validRole(linkedProfile?.role) || linkedProfile.employeeId !== employeeId) {
+      return jsonResponse({ error: "Protected or mismatched account. This operation is not permitted." }, 403);
+    }
+
     // =========================================================================
     // RESET PASSWORD
     // =========================================================================
@@ -630,3 +744,5 @@ export default async (request) => {
     );
   }
 };
+
+
