@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState } from "react";
 import { jsPDF } from "jspdf";
 import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
@@ -426,9 +426,91 @@ function isShadow(name) {
   return /\s\(Shadow\)$/i.test(String(name || "").trim());
 }
 
+function filterStaffHistory(selectedYear, cutoff, employees, adjustments, overrides, sickness, leave) {
+  // Use record dates, never the date the rollover job happened to run.
+  const groups = {
+    staff: [employees.filter((item) => item.archived), (item) => item.archivedAt],
+    adjustments: [adjustments.filter((item) => item.date < cutoff), (item) => item.date],
+    overrides: [overrides.filter((item) => item.date < cutoff), (item) => item.date],
+    sickness: [sickness.filter((item) => item.endDate < cutoff), (item) => item.endDate],
+    leave: [leave, (item) => item.archiveYear || item.endDate],
+  };
+  const years = new Set();
+  const result = {};
+  for (const [key, [rows, dateOf]] of Object.entries(groups)) {
+    result[key] = rows.filter((row) => {
+      const year = String(dateOf(row) || "").slice(0, 4);
+      if (/^[0-9]{4}$/.test(year)) years.add(year);
+      return !selectedYear || year === selectedYear;
+    });
+  }
+  // Removing the final record for a year should restore the full list.
+  if (selectedYear && !years.has(selectedYear)) {
+    return filterStaffHistory("", cutoff, employees, adjustments, overrides, sickness, leave);
+  }
+  return { ...result, years: [...years].sort().reverse(), year: selectedYear };
+}
+
+function LiveWeekOptions({ weeks, currentWeekId }) {
+  const groups = new Map();
+  for (const week of weeks) {
+    const year = week.weekStart.slice(0, 4);
+    if (!groups.has(year)) groups.set(year, []);
+    groups.get(year).push(
+      <option key={week.weekStart} value={week.weekStart}
+        style={{ fontWeight: week.weekStart === currentWeekId ? "700" : "400" }}>
+        W/C {formatWeekCommencing(week.weekStart)}
+      </option>
+    );
+  }
+  return [...groups].map(([year, options]) => groups.size > 1
+    ? <optgroup key={year} label={year}>{options}</optgroup>
+    : options);
+}
+
+function YearWeekSelect({ weeks, value, onChange, payroll = false }) {
+  // Derive the year from the actual selection so navigation never leaves a hidden week selected.
+  const years = [...new Set(weeks.map(({ weekStart }) => weekStart.slice(0, 4)))];
+  const year = years.includes(value?.slice(0, 4)) ? value.slice(0, 4) : years[0];
+  const options = weeks.filter((week) => week.weekStart.startsWith(year));
+  const className = payroll ? undefined : "week-select";
+  const weekSelect = (
+    <select className={className} aria-label={payroll ? "Payroll week commencing" : "Archived week commencing"}
+      value={value} disabled={!weeks.length} onChange={(event) => onChange(event.target.value)}>
+      {!weeks.length && <option value="">No weeks available</option>}
+      {options.map((week) => (
+        <option key={week.weekStart} value={week.weekStart}>
+          W/C {formatWeekCommencing(week.weekStart)}
+          {payroll && (week.source === "archive" ? " — Archived" : " — Live")}
+        </option>
+      ))}
+    </select>
+  );
+  return <>
+    {years.length > 1 && (
+      <select className={className} aria-label={payroll ? "Payroll year" : "Rota archive year"}
+        value={year} onChange={(event) => {
+          const first = weeks.find((week) => week.weekStart.startsWith(event.target.value));
+          if (first) onChange(first.weekStart);
+        }}>
+        {years.map((item) => <option key={item} value={item}>Year {item}</option>)}
+      </select>
+    )}
+    {payroll ? <label>Week Commencing{weekSelect}</label> : weekSelect}
+  </>;
+}
+
+function PayrollEmployeePicker({ employeeId, employees, onSelect, label, ...props }) {
+  const selected = employees.find((employee) => employee.id === employeeId);
+  return <RotaStaffPicker {...props} label="Employee" inputLabel={label}
+    employees={employees} maxSelected={1} value={selected ? [selected.displayName] : []}
+    onChange={(_, employee) => onSelect(employee?.id || "")} />;
+}
+
 // Shared employee-register selector. Rota documents continue to store canonical names,
 // preserving compatibility with historical weeks, payroll and existing Firestore data.
-function RotaStaffPicker({ value = [], onChange, employees = [], label = "Staff Names", maxSelected = Infinity, allowShadow = false, disabled = false }) {
+function RotaStaffPicker({ inputLabel, required = false, includeInactive = false, value = [], onChange, employees = [], label = "Staff Names", maxSelected = Infinity, allowShadow = false, disabled = false }) {
+  const optionsId = useId();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
@@ -489,7 +571,7 @@ function RotaStaffPicker({ value = [], onChange, employees = [], label = "Staff 
 
   const registeredEmployees = employees.filter((employee) => employee?.displayName);
   const availableEmployees = registeredEmployees
-    .filter((employee) => employee.active !== false && !employee.archived)
+    .filter((employee) => includeInactive || (employee.active !== false && !employee.archived))
     .filter((employee) =>
       !selectedNames.some((selectedName) =>
         normaliseName(selectedName) === normaliseName(employee.displayName) ||
@@ -511,7 +593,7 @@ function RotaStaffPicker({ value = [], onChange, employees = [], label = "Staff 
   function choose(employee) {
     if (!employee) return;
     if (disabled || selectedNames.length >= maxSelected) return;
-    onChange([...selectedNames, employee.displayName]);
+    onChange([...selectedNames, employee.displayName], employee);
     setSearch("");
     setHighlight(0);
     setOpen(false);
@@ -558,7 +640,7 @@ function RotaStaffPicker({ value = [], onChange, employees = [], label = "Staff 
         })}
         {selectedNames.length < maxSelected && <input ref={inputRef} type="text" disabled={disabled} className="rota-staff-search" value={search}
           placeholder={selectedNames.length ? "Add another employee…" : "Search employee register…"}
-          role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls="rota-staff-options"
+          role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={optionsId} aria-label={inputLabel || label} required={required}
           onFocus={() => { setOpen(true); setHighlight(0); }}
           onChange={(event) => {
             setSearch(event.target.value);
@@ -575,9 +657,9 @@ function RotaStaffPicker({ value = [], onChange, employees = [], label = "Staff 
               event.preventDefault();
               setHighlight((currentIndex) => Math.max(0, currentIndex - 1));
             }
-            if (event.key === "Enter" && open && availableEmployees.length) {
+            if (event.key === "Enter" && (open || inputLabel)) {
               event.preventDefault();
-              choose(availableEmployees[Math.max(0, highlight)]);
+              if (open) choose(availableEmployees[Math.max(0, highlight)]);
             }
             if (event.key === "Escape") {
               setOpen(false);
@@ -589,14 +671,14 @@ function RotaStaffPicker({ value = [], onChange, employees = [], label = "Staff 
           }}
         />}
       </div>
-      {open && !disabled && selectedNames.length < maxSelected && <div className="rota-staff-options" role="listbox" id="rota-staff-options">
+      {open && !disabled && selectedNames.length < maxSelected && <div className="rota-staff-options" role="listbox" id={optionsId}>
         {availableEmployees.length ? availableEmployees.map((employee, index) => <button type="button" role="option"
           aria-selected={index === highlight} className={`rota-staff-option ${index === highlight ? "is-highlighted" : ""}`}
           key={employee.id || employee.displayName}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => choose(employee)}>
           <span className="rota-staff-option-initials">{employee.displayName.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</span>
-          <span>{employee.displayName}</span>
+          <span>{employee.displayName}{includeInactive && (employee.archived ? " (Archived)" : employee.active === false ? " (Inactive)" : "")}</span>
         </button>) : <div className="rota-staff-empty">{registeredEmployees.length ? "No matching available employees" : "No employees available in the register"}</div>}
       </div>}
       {selectedNames.some((name) =>
@@ -719,6 +801,7 @@ function App() {
   const [editingEmployeeId, setEditingEmployeeId] = useState("");
   const [employeeEditorOpen, setEmployeeEditorOpen] = useState(false);
   const [staffArchiveOpen, setStaffArchiveOpen] = useState(false);
+  const [staffYear, setStaffYear] = useState("");
   const [archiveCandidate, setArchiveCandidate] = useState(null);
   const [archiveDisableLogin, setArchiveDisableLogin] = useState(false);
   const [archiveSubmitting, setArchiveSubmitting] = useState(false);
@@ -3500,8 +3583,7 @@ function App() {
       return loadedArchive;
     } catch (error) {
       console.error("Failed to load annual leave archive:", error);
-      setAnnualLeaveArchive([]);
-      return [];
+      throw error;
     }
   }
 
@@ -4027,6 +4109,12 @@ function App() {
   async function runRotaMaintenance(existingWeeks, versions) {
     const archived = await archiveExpiredWeeks(existingWeeks, versions);
     const archivedAnnualLeave = await archivePreviousCalendarYearAnnualLeave();
+    if (archivedAnnualLeave.length) {
+      // Let any pre-commit startup reads finish before requesting fresh snapshots.
+      const sections = [["annualLeave", loadAnnualLeave], ["annualLeaveArchive", loadAnnualLeaveArchive]];
+      await Promise.allSettled(sections.map(([key]) => secondaryRequestsRef.current[key]));
+      await Promise.allSettled(sections.map(([key, loader]) => loadSection(key, loader)));
+    }
     const deletedBaseVersions = await pruneObsoleteBaseVersions(versions);
 
     return { archived, archivedAnnualLeave, deletedBaseVersions };
@@ -4943,6 +5031,11 @@ function App() {
     ? annualLeave.filter((leave) => annualLeaveOverlapsWeek(leave, selectedWeek))
     : [];
 
+
+  const staffHistory = isAdmin && staffArchiveOpen
+    ? filterStaffHistory(staffYear, getPayrollArchiveCutoffId(), employees, payrollAdjustments,
+        actualHoursOverrides, sicknessAbsences, annualLeaveArchive)
+    : null;
   const selectedArchive =
     archiveWeeks.find(
       (week) => week.weekStart === selectedArchiveWeek
@@ -5351,22 +5444,7 @@ function App() {
           )}
 
           {isEditor && adminView === "archive" && (
-            <select
-              value={selectedArchiveWeek}
-              onChange={(e) => setSelectedArchiveWeek(e.target.value)}
-              className="week-select"
-              disabled={archiveWeeks.length === 0}
-            >
-              {archiveWeeks.length === 0 ? (
-                <option value="">No archived rotas</option>
-              ) : (
-                archiveWeeks.map((week) => (
-                  <option key={week.id} value={week.weekStart}>
-                    W/C {formatWeekCommencing(week.weekStart)}
-                  </option>
-                ))
-              )}
-            </select>
+            <YearWeekSelect weeks={archiveWeeks} value={selectedArchiveWeek} onChange={setSelectedArchiveWeek} />
           )}
 
           {adminView === "weekly" && (
@@ -5386,20 +5464,9 @@ function App() {
               <select
                 value={selectedWeek}
                 onChange={(e) => setSelectedWeek(e.target.value)}
-                className="week-select"
+                className="week-select" aria-label="Live week commencing"
               >
-                {visibleWeeks.map((week) => (
-                  <option
-                    key={week.id}
-                    value={week.weekStart}
-                    style={{
-                      fontWeight:
-                        week.weekStart === currentWeekId ? "700" : "400",
-                    }}
-                  >
-                    W/C {formatWeekCommencing(week.weekStart)}
-                  </option>
-                ))}
+                <LiveWeekOptions weeks={visibleWeeks} currentWeekId={currentWeekId} />
               </select>
               {isAdmin && selectedWeek > newestLiveWeekId && weeks.some((week) => week.weekStart === selectedWeek && week.status === "published-early") && (
                 <button type="button" className="delete-scheduled-week-button"
@@ -6075,25 +6142,14 @@ function App() {
 
               {payrollMode === "weekly" ? (
                 <div className="payroll-period-controls">
-                  <label>
-                    Week Commencing
-                    <select
-                      value={payrollWeek}
-                      onChange={(e) => {
-                        setPayrollWeek(e.target.value);
-                        setPayrollPreview([]);
-                        setPayrollUnmatchedNames([]);
-                        setPayrollPeriodLabel("");
-                      }}
-                    >
-                      {payrollWeekOptions.map((week) => (
-                        <option key={week.weekStart} value={week.weekStart}>
-                          W/C {formatWeekCommencing(week.weekStart)}
-                          {week.source === "archive" ? " — Archived" : " — Live"}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <YearWeekSelect payroll weeks={payrollWeekOptions} value={payrollWeek}
+                    onChange={(week) => {
+                      setPayrollWeek(week);
+                      setPayrollPreview([]);
+                      setPayrollUnmatchedNames([]);
+                      setPayrollPeriodLabel("");
+                    }}
+                  />
                 </div>
               ) : (
                 <>
@@ -6245,12 +6301,14 @@ function App() {
               <p>Record dates and confirm scheduled hours missed. These hours are reported to the accountant, not added to payroll or used to calculate SSP. Remove fully absent staff from the live rota; for early departures, retain their shift and use an actual-hours override.</p>
               <form onSubmit={saveSicknessAbsence}>
                 <div className="payroll-form-grid">
-                  <label>Employee
-                    <select value={sicknessEmployeeId} onChange={(e) => { setSicknessEmployeeId(e.target.value); setSicknessHoursByDate({}); setSicknessSuggestionDetails({}); }} required>
-                      <option value="">Select employee</option>
-                      {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.displayName}</option>)}
-                    </select>
-                  </label>
+                  <PayrollEmployeePicker label="Sickness employee" employees={employees}
+                    employeeId={sicknessEmployeeId} includeInactive required
+                    disabled={loadStatus.employees !== "ready"}
+                    onSelect={(id) => {
+                      setSicknessEmployeeId(id);
+                      setSicknessHoursByDate({});
+                      setSicknessSuggestionDetails({});
+                    }} />
                   <label>Start Date<input type="date" value={sicknessStartDate} onChange={(e) => { setSicknessStartDate(e.target.value); setSicknessHoursByDate({}); setSicknessSuggestionDetails({}); }} required /></label>
                   <label>End Date<input type="date" min={sicknessStartDate || undefined} value={sicknessEndDate} onChange={(e) => { setSicknessEndDate(e.target.value); setSicknessHoursByDate({}); setSicknessSuggestionDetails({}); }} required /></label>
                   <label>Administrative Note (no medical details)<input value={sicknessNote} onChange={(e) => setSicknessNote(e.target.value)} placeholder="e.g. sickness reported / left early" /></label>
@@ -6309,15 +6367,9 @@ function App() {
 
               <form onSubmit={saveActualHoursOverride}>
                 <div className="payroll-form-grid">
-                  <label>
-                    Employee
-                    <select value={actualOverrideEmployeeId} onChange={(e) => setActualOverrideEmployeeId(e.target.value)}>
-                      <option value="">Select employee</option>
-                      {employees.filter((employee) => employee.active !== false).map((employee) => (
-                        <option key={employee.id} value={employee.id}>{employee.displayName}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <PayrollEmployeePicker label="Override employee" employees={employees}
+                    employeeId={actualOverrideEmployeeId} onSelect={setActualOverrideEmployeeId}
+                    disabled={loadStatus.employees !== "ready"} />
                   <label>
                     Date
                     <input type="date" value={actualOverrideDate} onChange={(e) => setActualOverrideDate(e.target.value)} />
@@ -6579,13 +6631,13 @@ function App() {
               <button
                 type="button"
                 className="annual-leave-history-toggle staff-archive-button"
-                onClick={() => setStaffArchiveOpen(true)}
+                onClick={() => { setStaffYear(""); setStaffArchiveOpen(true); }}
               >
                 Staff & Payroll Archive
               </button>
             </div>
 
-            {staffArchiveOpen && (
+            {staffHistory && (
               <div
                 className="modalOverlay account-modal-overlay"
                 onMouseDown={(e) => { if (e.target === e.currentTarget) setStaffArchiveOpen(false); }}
@@ -6599,16 +6651,23 @@ function App() {
                     <button type="button" className="upcoming-shifts-close" aria-label="Close archive" onClick={() => setStaffArchiveOpen(false)}>×</button>
                   </div>
 
+                  <label className="staff-year-filter">Archive year
+                    <select value={staffHistory.year} onChange={(event) => setStaffYear(event.target.value)}>
+                      <option value="">All years</option>
+                      {staffHistory.years.map((year) => <option key={year}>{year}</option>)}
+                    </select>
+                  </label>
+
                   <section className="staff-archive-section">
                     <h3>Archived Staff</h3>
-                    {employees.filter((employee) => employee.archived).length === 0 ? (
-                      <p className="payroll-empty">No staff have been archived.</p>
+                    {staffHistory.staff.length === 0 ? (
+                      <p className="payroll-empty">No archived staff for this selection.</p>
                     ) : (
                       <div className="payroll-employee-table-wrap">
                         <table className="payroll-employee-table">
                           <thead><tr><th>Rota Name</th><th>Staff Type</th><th>Contract</th><th>Action</th></tr></thead>
                           <tbody>
-                            {employees.filter((employee) => employee.archived).map((employee) => (
+                            {staffHistory.staff.map((employee) => (
                               <tr key={employee.id}>
                                 <td><strong>{employee.displayName}</strong></td>
                                 <td>{getEmployeeStaffType(employee)}</td>
@@ -6624,14 +6683,14 @@ function App() {
 
                   <section className="staff-archive-section">
                     <h3>Payroll Adjustments — over 5 weeks old</h3>
-                    {payrollAdjustments.filter((item) => item.date < getPayrollArchiveCutoffId()).length === 0 ? (
+                    {staffHistory.adjustments.length === 0 ? (
                       <p className="payroll-empty">No archived payroll adjustments.</p>
                     ) : (
                       <div className="payroll-employee-table-wrap">
                         <table className="payroll-employee-table">
                           <thead><tr><th>Date</th><th>Hours</th><th>Employees</th><th>Note</th></tr></thead>
                           <tbody>
-                            {payrollAdjustments.filter((item) => item.date < getPayrollArchiveCutoffId()).map((adjustment) => (
+                            {staffHistory.adjustments.map((adjustment) => (
                               <tr key={adjustment.id}>
                                 <td>{formatAnnualLeaveDate(adjustment.date)}</td>
                                 <td>+{adjustment.hours}h</td>
@@ -6647,14 +6706,14 @@ function App() {
 
                   <section className="staff-archive-section">
                     <h3>Actual Hours Overrides — over 5 weeks old</h3>
-                    {actualHoursOverrides.filter((item) => item.date < getPayrollArchiveCutoffId()).length === 0 ? (
+                    {staffHistory.overrides.length === 0 ? (
                       <p className="payroll-empty">No archived actual-hours overrides.</p>
                     ) : (
                       <div className="payroll-employee-table-wrap">
                         <table className="payroll-employee-table">
                           <thead><tr><th>Date</th><th>Employee</th><th>Actual Hours</th><th>Reason</th></tr></thead>
                           <tbody>
-                            {actualHoursOverrides.filter((item) => item.date < getPayrollArchiveCutoffId()).map((override) => (
+                            {staffHistory.overrides.map((override) => (
                               <tr key={override.id}>
                                 <td>{formatAnnualLeaveDate(override.date)}</td>
                                 <td>{override.displayName || employees.find((employee) => employee.id === override.employeeId)?.displayName || "—"}</td>
@@ -6674,14 +6733,14 @@ function App() {
                       Records appear here once the absence end date is more than five weeks old.
                       Confirmed daily missed hours remain available for historical payroll.
                     </p>
-                    {sicknessAbsences.filter((record) => record.endDate < getPayrollArchiveCutoffId()).length === 0 ? (
+                    {staffHistory.sickness.length === 0 ? (
                       <p className="payroll-empty">No archived sickness absence records.</p>
                     ) : (
                       <div className="payroll-employee-table-wrap">
                         <table className="payroll-employee-table">
                           <thead><tr><th>Employee</th><th>Dates</th><th>Missed Hours</th><th>Note</th><th>Actions</th></tr></thead>
                           <tbody>
-                            {sicknessAbsences.filter((record) => record.endDate < getPayrollArchiveCutoffId()).map((record) => (
+                            {staffHistory.sickness.map((record) => (
                               <tr key={record.id}>
                                 <td>{record.displayName}</td>
                                 <td>{formatAnnualLeaveDate(record.startDate)} – {formatAnnualLeaveDate(record.endDate)}</td>
@@ -6706,11 +6765,10 @@ function App() {
                   </section>
 
                   <section className="staff-archive-section">
-                    <h3>Annual Leave — previous calendar years</h3>
-                    <p className="staff-archive-section-note">
-                    </p>
-                    {annualLeaveArchive.length === 0 ? (
-                      <p className="payroll-empty">No annual leave has been archived.</p>
+                    <h3>Annual Leave — by end year</h3>
+                    <p className="staff-archive-section-note">Leave spanning New Year is listed once, under the year it ends.</p>
+                    {staffHistory.leave.length === 0 ? (
+                      <p className="payroll-empty">No archived annual leave for this selection.</p>
                     ) : (
                       <div className="payroll-employee-table-wrap">
                         <table className="payroll-employee-table">
@@ -6724,7 +6782,7 @@ function App() {
                             </tr>
                           </thead>
                           <tbody>
-                            {annualLeaveArchive.map((leave) => (
+                            {staffHistory.leave.map((leave) => (
                               <tr key={leave.id}>
                                 <td>{leave.archiveYear || String(leave.endDate || "").slice(0, 4) || "—"}</td>
                                 <td><strong>{leave.staffName}</strong></td>

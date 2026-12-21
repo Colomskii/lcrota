@@ -4064,3 +4064,19 @@ textarea::placeholder {
   }
 }
 @media print { .theme-toggle, .login-theme-row { display: none !important; } }
+
+/* Keep the shared register picker in line with payroll dates. */
+.payroll-form-grid .rota-staff-picker { gap: 6px; margin: 0; }
+.payroll-form-grid .rota-staff-picker-label { text-align: left; }
+.payroll-form-grid .rota-staff-picker-field { min-height: 40px; padding: 2px 8px; }
+.payroll-form-grid .rota-staff-search { min-width: 0; max-width: 100%; }
+.payroll-form-grid .rota-staff-chip { box-sizing: border-box; overflow-wrap: anywhere; }
+.payroll-period-controls { flex-wrap: wrap; }
+.payroll-period-controls label { min-width: min(300px, 100%); }
+.staff-year-filter { display: flex; align-items: center; gap: 12px; margin: 14px 0; font-weight: 700; }
+.staff-year-filter select { font: inherit; padding: 7px 12px; color: inherit; background: inherit; border: 1px solid #888; }
+html[data-rota-theme="dark"] .staff-year-filter select { color-scheme: dark; background: #202020; }
+@media (max-width: 760px) {
+  .sickness-panel .payroll-form-grid,
+  .payroll-actual-overrides .payroll-form-grid { grid-template-columns: minmax(0, 1fr); }
+}
