@@ -7204,7 +7204,10 @@ function App() {
                   .map((version) => (
                     <div className="pending-change-row" key={version.id}>
                       <span>
-                        Applies from W/C {formatWeekCommencing(version.effectiveFrom)} — {getVersionPatternLength(version) === 2 ? "2-week pattern" : "1-week pattern"}
+                        Applies from W/C {formatWeekCommencing(version.effectiveFrom)}
+                        {getVersionPatternLength(version) === 2
+                          ? ` — ${getRotaWeekLabel(version.effectiveFrom)} — 2-week pattern`
+                          : " — 1-week pattern"}
                       </span>
                       <div className="editor-actions">
                         <button
