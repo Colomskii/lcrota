@@ -3139,7 +3139,7 @@ textarea::placeholder {
 }
 .base-version-panel .base-effective-select .base-effective-native-select {
   display: block;
-  width: min(100%, 395px) !important;
+  width: min(100%, 525px) !important;
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -4079,4 +4079,14 @@ html[data-rota-theme="dark"] .staff-year-filter select { color-scheme: dark; bac
 @media (max-width: 760px) {
   .sickness-panel .payroll-form-grid,
   .payroll-actual-overrides .payroll-form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.rota-table thead .rota-pattern-week {
+  display: inline-block;
+  margin-top: 0.18em;
+  font-size: 0.85em;
+  font-style: italic;
+  font-weight: 400;
+  opacity: 0.72;
+  white-space: nowrap;
 }

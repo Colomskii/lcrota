@@ -1395,6 +1395,13 @@ function App() {
       .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0] || null;
   }
 
+  function getRotaWeekLabel(weekId) {
+    if (!weekId) return "";
+    const version = findApplicableBaseVersion(weekId);
+    if (getVersionPatternLength(version) !== 2) return "";
+    return `Week ${getTemplateWeekForCalendarWeek(weekId, version)}`;
+  }
+
   async function getBaseRotaForWeek(weekId, versions = baseVersions, serverOnly = false) {
     const applicableVersion = findApplicableBaseVersion(weekId, versions);
 
@@ -5066,6 +5073,7 @@ function App() {
       }))
     : [];
 
+  const weeklyPatternLabel = getRotaWeekLabel(selectedWeek);
   const dayLabels = selectedWeek
     ? Array.from({ length: 7 }, (_, index) => ({
         dayIndex: index + 1,
@@ -5662,7 +5670,15 @@ function App() {
         <table className="rota-table">
           <thead>
             <tr>
-              <th>Shift</th>
+              <th>
+                Shift
+                {weeklyPatternLabel && (
+                  <>
+                    <br />
+                    <em className="rota-pattern-week">{weeklyPatternLabel}</em>
+                  </>
+                )}
+              </th>
               {dayLabels.map((day) => {
                 const dayNotes = getSelectedWeekDayNotes();
                 const dayNote =
@@ -6938,7 +6954,7 @@ function App() {
 
         {isEditor && adminView === "base" && (
           <>
-            <h2 className="base-editor-title">Base Rota Editor{basePatternLength === 2 ? ` — Week ${baseTemplateWeek}` : ""}</h2>
+            <h2 className="base-editor-title">Base Rota Editor</h2>
 
             <section className="editor-panel base-version-panel">
               <h2>Change Effective Date</h2>
@@ -6964,7 +6980,8 @@ function App() {
                     >
                       {options.filter(Boolean).sort().map((id) => (
                         <option key={id} value={id}>
-                          {`W/C ${formatWeekCommencing(id)}${id === next ? " — Next generated week" : ""}`}
+                          {[`W/C ${formatWeekCommencing(id)}`, getRotaWeekLabel(id), id === next && "Next generated week"]
+                            .filter(Boolean).join(" — ")}
                         </option>
                       ))}
                     </select>
@@ -6985,6 +7002,11 @@ function App() {
                   ? "Editing a saved base-rota version."
                   : "No saved change exists for this week yet. The first save will create one."}
               </p>
+              {getRotaWeekLabel(baseEffectiveFrom) === "Week 2" && (
+                <p className="note">
+                  This date is Week 2 in the current pattern. A new two-week pattern will start here with Week 1.
+                </p>
+              )}
             </section>
 
             <section className="editor-panel base-pattern-panel">
