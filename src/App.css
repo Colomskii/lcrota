@@ -4133,3 +4133,45 @@ html[data-rota-theme="dark"] .base-bin { color-scheme: dark; background: #272727
 #root:has(.base-bin-launch) {
   border-inline-color: transparent;
 }
+
+/* Keep horizontal clipping at the viewport only. Nested overflow-x: clip
+   can make sticky controls jitter during momentum scrolling in WebKit. */
+@media screen and (max-width: 768px) {
+  html:has(.weekly-header) {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  body:has(.weekly-header),
+  #root:has(.weekly-header),
+  .page:has(.weekly-header),
+  .rota-paper:has(> .weekly-header) {
+    overflow: visible;
+  }
+
+  /* Let the full rota paper define the sticky boundary. */
+  .weekly-header { display: contents; }
+  .weekly-header > :last-child { margin-bottom: 24px; }
+
+  .weekly-header .week-nav {
+    position: -webkit-sticky;
+    position: sticky;
+    will-change: transform;
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    z-index: 30;
+    pointer-events: none;
+    transition: opacity 180ms ease;
+  }
+  .weekly-header .week-nav button {
+    pointer-events: auto;
+    box-shadow: 0 2px 6px #0003;
+  }
+  .weekly-header .week-hidden {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 180ms ease, visibility 0s linear 180ms;
+  }
+  .weekly-header .week-hidden button { pointer-events: none; }
+}
+@media screen and (prefers-reduced-motion: reduce) {
+  .weekly-header .week-nav { transition: none; }
+}

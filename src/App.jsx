@@ -957,7 +957,31 @@ function BaseRotaBin({ user, admin, disabled, afterRestore }) {
   );
 }
 
+// CSS handles the entire sticky movement. Only the editor fade depends
+// on whether the last day has scrolled above the viewport.
+function WeekNavigation({ children, daysRef, ready, editor }) {
+  const row = useRef(null);
+  useEffect(() => {
+    const days = daysRef.current;
+    const nav = row.current;
+    if (!editor || !ready || !days) return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      const { width, bottom } = entry.boundingClientRect;
+      nav.classList.toggle("week-hidden", width > 0 && !entry.isIntersecting && bottom <= 0);
+    });
+    observer.observe(days);
+    return () => {
+      observer.disconnect();
+      nav.classList.remove("week-hidden");
+    };
+  }, [daysRef, ready, editor]);
+
+  return <div className="week-nav" ref={row}>{children}</div>;
+}
+
 function App() {
+  const weeklyDaysRef = useRef(null);
   // Store a device-local presentation preference; never write it to Firebase.
   const [rotaTheme, setRotaTheme] = useState(() => {
     try { return localStorage.getItem("longcroft-rota-theme") === "dark" ? "dark" : "light"; }
@@ -5570,7 +5594,7 @@ function App() {
   return (
     <main className="page">
       <section className="rota-paper">
-        <header className="rota-header">
+        <header className={adminView === "weekly" ? "rota-header weekly-header" : "rota-header"}>
           <div className="auth-bar">
             <span className="auth-identity">
               <span>
@@ -5746,7 +5770,7 @@ function App() {
 
           {adminView === "weekly" && (
             <>
-              <div className="week-nav">
+              <WeekNavigation daysRef={weeklyDaysRef} ready={weeklyRotaReady} editor={isEditor}>
                 <button type="button" onClick={goToPreviousWeek}>
                   Previous Week
                 </button>
@@ -5756,7 +5780,7 @@ function App() {
                 <button type="button" onClick={goToNextWeek}>
                   Next Week
                 </button>
-              </div>
+              </WeekNavigation>
 
               <select
                 value={selectedWeek}
@@ -6037,7 +6061,7 @@ function App() {
           </tbody>
         </table>
 
-        <div className="mobile-rota-days">
+        <div className="mobile-rota-days" ref={weeklyDaysRef}>
           {dayLabels.map((day) => (
             <section key={day.dayIndex} className="mobile-day-card">
               <h4
