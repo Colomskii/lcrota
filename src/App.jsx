@@ -245,7 +245,7 @@ const recurringYears = new Map();
 function recurringHolidays(year) {
   if (recurringYears.has(year)) return recurringYears.get(year);
   const days = {};
-  const mark = (month, day, label = "B/H") => {
+  const mark = (month, day, label = "Bank Holiday") => {
     days[toDateId(new Date(year, month - 1, day))] = label;
   };
   const weekday = (month, day) => new Date(year, month - 1, day).getDay();
@@ -287,7 +287,7 @@ function readHolidayYears(events) {
         typeof event.title !== "string" || toDateId(parseLocalDate(date)) !== date) continue;
     const year = date.slice(0, 4);
     const days = (years[year] ??= {});
-    days[date] = ["Good Friday", "Easter Monday"].includes(event.title) ? event.title : "B/H";
+    days[date] = ["Good Friday", "Easter Monday"].includes(event.title) ? event.title : "Bank Holiday";
   }
   // Use complete years only. A truncated response must not suppress later holidays.
   for (const [year, days] of Object.entries(years)) {
@@ -359,7 +359,7 @@ function holidayNote(years, date, manual = "") {
   if (!label) return manual;
   const note = String(manual || "").trim();
   const normalise = value => value.toLowerCase().replace(/[’']/g, "");
-  if (label === "B/H" ? /\b(?:b\s*\/?\s*h|bank holiday)\b/i.test(note)
+  if (label === "Bank Holiday" ? /\b(?:b\s*\/?\s*h|bank holiday)\b/i.test(note)
       : normalise(note).includes(normalise(label))) return note;
   return note ? label + " · " + note : label;
 }
