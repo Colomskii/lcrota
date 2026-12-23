@@ -958,7 +958,7 @@ function BaseRotaBin({ user, admin, disabled, afterRestore }) {
 }
 
 // CSS handles the entire sticky movement. Only the editor fade depends
-// on whether the last day has scrolled above the viewport.
+// on whether Sunday has passed the lower edge of the pinned controls.
 function WeekNavigation({ children, daysRef, ready, editor }) {
   const row = useRef(null);
   useEffect(() => {
@@ -966,13 +966,27 @@ function WeekNavigation({ children, daysRef, ready, editor }) {
     const nav = row.current;
     if (!editor || !ready || !days) return;
 
-    const observer = new IntersectionObserver(([entry]) => {
-      const { width, bottom } = entry.boundingClientRect;
-      nav.classList.toggle("week-hidden", width > 0 && !entry.isIntersecting && bottom <= 0);
-    });
-    observer.observe(days);
+    let observer;
+    function updateBoundary() {
+      observer?.disconnect();
+      const top = parseFloat(getComputedStyle(nav).top);
+      if (!Number.isFinite(top)) {
+        nav.classList.remove("week-hidden");
+        return;
+      }
+      const cutoff = Math.ceil(top + nav.getBoundingClientRect().height);
+      observer = new IntersectionObserver(([entry]) => {
+        const { width, bottom } = entry.boundingClientRect;
+        nav.classList.toggle("week-hidden", width > 0 && !entry.isIntersecting && bottom <= cutoff);
+      }, { rootMargin: `-${cutoff}px 0px 0px 0px` });
+      observer.observe(days);
+    }
+
+    updateBoundary();
+    window.addEventListener("resize", updateBoundary);
     return () => {
-      observer.disconnect();
+      window.removeEventListener("resize", updateBoundary);
+      observer?.disconnect();
       nav.classList.remove("week-hidden");
     };
   }, [daysRef, ready, editor]);
