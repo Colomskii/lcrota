@@ -514,6 +514,8 @@ function handlePrint() {
             color: #555;
           }
 
+          .base-week-heading { color: #222 !important; }
+
           .rota-table thead .rota-pattern-week {
             display: inline-block !important;
             margin-top: 0.18em;
@@ -831,6 +833,130 @@ function RotaStaffPicker({ inputLabel, required = false, includeInactive = false
   );
 }
 
+async function requestBaseBin(user, action, payload = {}) {
+  const token = await user.getIdToken();
+  const response = await fetch("/.netlify/functions/base-rota-bin", {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...payload }),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !(action === "list" ? Array.isArray(result?.items) : result?.ok)) {
+    throw new Error(result?.error || "Recycle bin unavailable. Refresh and check the rota before retrying.");
+  }
+  return result;
+}
+
+function BaseRotaBin({ user, admin, disabled, afterRestore }) {
+  const dialog = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [entries, setEntries] = useState([]);
+  const [today, setToday] = useState("");
+  const [dates, setDates] = useState({});
+  const [clock, setClock] = useState(null);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!clock) return;
+    const tick = () => setNow(clock.server + performance.now() - clock.local);
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [clock]);
+  const visible = entries.filter(item => item.expires > now);
+  const stamp = ms => new Date(ms).toLocaleString("en-GB", {
+    dateStyle:"short", timeStyle:"short", timeZone:"Europe/London",
+  });
+
+  async function reload() {
+    setBusy(true);
+    setError("");
+    setEntries([]);
+    try {
+      const data = await requestBaseBin(user, "list");
+      setToday(data.today);
+      setDates({});
+      setEntries(data.items);
+      setNow(data.now);
+      if (dialog.current?.open) setClock({server:data.now, local:performance.now()});
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function restore(item, target) {
+    if (!window.confirm(`Restore this pattern for W/C ${formatWeekCommencing(target)}? It will apply from that Monday until the next base change. Any unsaved editor fields will reset.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await requestBaseBin(user, "restore", {id:item.id, target});
+      dialog.current?.close();
+      await afterRestore(target);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function empty() {
+    if (!window.confirm(`Permanently delete all ${visible.length} listed changes? This cannot be undone.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const ids = visible.map(i => i.id);
+      for (let i = 0; i < ids.length; i += 200) {
+        await requestBaseBin(user, "empty", {ids:ids.slice(i, i + 200)});
+      }
+      await reload();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+
+  const next = today && toDateId(addDays(today, 7 - (parseLocalDate(today).getDay() + 6) % 7));
+  return (
+    <>
+      <button type="button" className="base-bin-launch" disabled={disabled}
+        title="Cancelled base rota changes" aria-haspopup="dialog"
+        onClick={() => { dialog.current.showModal(); reload(); }}>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+        </svg>
+        Recycle Bin
+      </button>
+      <dialog className="base-bin" ref={dialog} aria-labelledby="base-bin-title"
+        onCancel={e => { if (busy) e.preventDefault(); }}
+        onClose={() => { setClock(null); setEntries([]); setError(""); }}>
+        <header>
+          <h2 id="base-bin-title">Base Rota Recycle Bin</h2>
+          <button type="button" disabled={busy} onClick={() => dialog.current.close()}>Close</button>
+        </header>
+        <p>Cancelled changes can be restored for five days. Times are shown in UK local time.</p>
+        {error && <p role="alert">{error}</p>}
+        {busy && <p role="status">Updating recycle bin…</p>}
+        {!busy && !error && !visible.length && <p role="status">The recycle bin is empty.</p>}
+        {visible.map(item => {
+          const target = dates[item.id] ?? (item.date > today ? item.date : "");
+          const valid = target && target > today && parseLocalDate(target).getDay() === 1;
+          return (
+            <article key={item.id}>
+              <strong>W/C {formatWeekCommencing(item.date)} · {item.weeks}-week pattern</strong>
+              <div>Cancelled {stamp(item.cancelled)} by {item.by}</div>
+              <div>Expires {stamp(item.expires)}</div>
+              <div className="bin-restore">
+                <label>Restore to W/C
+                  <input type="date" min={next} step="7" value={target} disabled={busy}
+                    onChange={e => setDates({...dates, [item.id]:e.target.value})}/>
+                </label>
+                <button type="button" disabled={busy || !valid} onClick={() => restore(item, target)}>Restore</button>
+              </div>
+              {!valid && <small>Choose a future Monday.</small>}
+            </article>
+          );
+        })}
+        <footer>
+          <button type="button" disabled={busy} onClick={reload}>Refresh</button>
+          {admin && <button type="button" disabled={busy || !visible.length} className="danger" onClick={empty}>Empty Bin</button>}
+        </footer>
+      </dialog>
+    </>
+  );
+}
+
 function App() {
   // Store a device-local presentation preference; never write it to Firebase.
   const [rotaTheme, setRotaTheme] = useState(() => {
@@ -908,6 +1034,8 @@ function App() {
   const [baseEffectiveFrom, setBaseEffectiveFrom] = useState("");
   const [allowGeneratedBaseWeeks, setAllowGeneratedBaseWeeks] = useState(false);
   const [editingBaseVersionId, setEditingBaseVersionId] = useState("");
+  const [binBusy, setBinBusy] = useState(false);
+  const [baseSaving, setBaseSaving] = useState(false);
   const [baseEditorLoading, setBaseEditorLoading] = useState(false);
   const [loadedBaseForWeek, setLoadedBaseForWeek] = useState("");
   const [overrides, setOverrides] = useState({});
@@ -1498,8 +1626,8 @@ function App() {
       .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
   }
 
-  async function loadBaseVersions() {
-    const versions = await readBaseVersions();
+  async function loadBaseVersions(serverOnly = false) {
+    const versions = await readBaseVersions(serverOnly);
     // Avoid re-loading the current rota on every housekeeping refresh when
     // the version metadata hasn't changed. A base shift edit explicitly
     // reloads its affected week after saving.
@@ -4828,14 +4956,14 @@ function App() {
     loadBaseCellIntoEditor(baseDayIndex, baseShift);
   }
 
-  async function loadBaseEditorForWeek(effectiveFrom) {
+  async function loadBaseEditorForWeek(effectiveFrom, versions = baseVersions) {
     if (!effectiveFrom || !isEditor) return;
 
     setBaseEditorLoading(true);
     setBaseEffectiveFrom(effectiveFrom);
 
     try {
-      const exactVersion = baseVersions.find(
+      const exactVersion = versions.find(
         (version) => version.effectiveFrom === effectiveFrom
       );
 
@@ -4854,7 +4982,7 @@ function App() {
         setEditingBaseVersionId("");
         setBasePatternLength(1);
         setBaseTemplateWeek(1);
-        const inheritedRota = await getBaseRotaForWeek(effectiveFrom);
+        const inheritedRota = await getBaseRotaForWeek(effectiveFrom, versions);
         setBaseEditorRota(inheritedRota);
         setBaseEditorWeek2Rota(inheritedRota);
       }
@@ -5033,34 +5161,41 @@ function App() {
     if (selectedWeek) await loadBaseRotaForSelectedWeek(selectedWeek);
   }
 
-  async function cancelBaseVersion(versionId) {
-    if (!isEditor) return;
+  async function submitBaseEdit(save) {
+    if (binBusy || baseSaving || baseEditorLoading) return;
+    setBaseSaving(true);
+    try { await save(); }
+    catch { alert("Could not confirm the base shift change. Refresh before retrying."); }
+    finally { setBaseSaving(false); }
+  }
 
-    const shiftsSnapshot = await getDocs(
-      collection(db, "baseTemplateVersions", versionId, "shifts")
-    );
-    const week2Snapshot = await getDocs(
-      collection(db, "baseTemplateVersions", versionId, "week2Shifts")
-    );
+  async function refreshAfterBinChange(date, restored = false) {
+    setBinBusy(true);
+    try {
+      const versions = await loadBaseVersions(true);
+      if (restored || (baseEffectiveFrom && baseEffectiveFrom >= date)) {
+        if (restored && weeks.some(week => normaliseWeekId(week) === date)) {
+          setAllowGeneratedBaseWeeks(true);
+        }
+        setBaseStaffText("");
+        setBaseVacantSlots(0);
+        await loadBaseEditorForWeek(restored ? date : baseEffectiveFrom, versions);
+      }
+      if (selectedWeek) await loadBaseRotaForSelectedWeek(selectedWeek, versions);
+    } catch {
+      alert("The change was saved, but the rota could not refresh. Reload before editing.");
+    } finally { setBinBusy(false); }
+  }
 
-    await Promise.all([
-      ...shiftsSnapshot.docs.map((shiftDoc) => deleteDoc(shiftDoc.ref)),
-      ...week2Snapshot.docs.map((shiftDoc) => deleteDoc(shiftDoc.ref)),
-    ]);
-
-    await deleteDoc(doc(db, "baseTemplateVersions", versionId));
-    const refreshedVersions = await loadBaseVersions();
-
-    if (editingBaseVersionId === versionId) {
-      setEditingBaseVersionId("");
-      setBaseEditorRota(
-        await getBaseRotaForWeek(baseEffectiveFrom, refreshedVersions)
-      );
-    }
-
-    if (selectedWeek) {
-      await loadBaseRotaForSelectedWeek(selectedWeek, refreshedVersions);
-    }
+  async function cancelBaseVersion(version) {
+    if (!isEditor || binBusy) return;
+    if (!window.confirm(`Cancel the change for W/C ${formatWeekCommencing(version.effectiveFrom)}? Its saved shifts will move to the recycle bin for five days.`)) return;
+    setBinBusy(true);
+    try {
+      await requestBaseBin(user, "cancel", {id:version.id, updatedAt:version.updatedAt ?? null});
+      await refreshAfterBinChange(version.effectiveFrom);
+    } catch (error) { alert(error.message); }
+    finally { setBinBusy(false); }
   }
 
   async function saveOverride() {
@@ -7219,7 +7354,8 @@ function App() {
                         <button
                           type="button"
                           className="danger"
-                          onClick={() => cancelBaseVersion(version.id)}
+                          disabled={binBusy || baseEditorLoading || baseSaving}
+                          onClick={() => cancelBaseVersion(version)}
                         >
                           Cancel Change
                         </button>
@@ -7233,6 +7369,20 @@ function App() {
               <p className="loading-text">Loading base rota version...</p>
             ) : (
             <>
+            {baseEffectiveFrom && (
+              <h2 className="base-week-heading" aria-live="polite" style={{
+                textAlign: "center", margin: "18px 0", breakAfter: "avoid",
+                color: rotaTheme === "dark" ? "#ededed" : "#222",
+                textDecoration: "underline", textUnderlineOffset: "0.15em",
+              }}>
+                W/C {formatWeekCommencing(
+                  basePatternLength === 2 && baseTemplateWeek === 2
+                    ? toDateId(addDays(baseEffectiveFrom, 7))
+                    : baseEffectiveFrom
+                )}
+                {basePatternLength === 2 && ` — Week ${baseTemplateWeek}`}
+              </h2>
+            )}
             <table className="rota-table">
               <thead>
                 <tr>
@@ -7374,11 +7524,11 @@ function App() {
                   Load Selected Base Cell
                 </button>
 
-                <button type="button" onClick={saveBaseShift}>
+                <button type="button" disabled={binBusy || baseEditorLoading || baseSaving} onClick={() => submitBaseEdit(saveBaseShift)}>
                   Save Base Shift
                 </button>
 
-                <button type="button" className="danger" onClick={clearBaseShift}>
+                <button type="button" className="danger" disabled={binBusy || baseEditorLoading || baseSaving} onClick={() => submitBaseEdit(clearBaseShift)}>
                   Clear Base Shift
                 </button>
               </div>
@@ -7386,6 +7536,11 @@ function App() {
           </>
         )}
       </section>
+
+      {isEditor && adminView === "base" && (
+        <BaseRotaBin key={user.uid} user={user} admin={isAdmin} disabled={binBusy || baseEditorLoading || baseSaving}
+          afterRestore={date => refreshAfterBinChange(date, true)} />
+      )}
 
       {(adminView === "weekly" || adminView === "base") && upcomingShiftsSidebarOpen && (
         <>
