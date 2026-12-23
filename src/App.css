@@ -4128,3 +4128,8 @@ button.base-bin-launch {
 .base-bin [role="alert"] { border-left: 4px solid #d04747; padding-left: 10px; }
 html[data-rota-theme="dark"] .base-bin { color-scheme: dark; background: #272727; color: #ededed; border-color: #666; }
 @media print { .base-bin, button.base-bin-launch { display: none !important; } }
+
+/* Hide the outer page lines in the Base Rota Editor without changing its width. */
+#root:has(.base-bin-launch) {
+  border-inline-color: transparent;
+}
