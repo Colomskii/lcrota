@@ -237,6 +237,137 @@ function usernameToEmail(username) {
   return `${cleaned}@longcroft.internal`;
 }
 
+// England and Wales. Keep generated labels separate from editable Firestore notes.
+const HOLIDAY_CACHE = "longcroft.ewHolidays.v1";
+const HOLIDAY_DAY = 86400000;
+const recurringYears = new Map();
+
+function recurringHolidays(year) {
+  if (recurringYears.has(year)) return recurringYears.get(year);
+  const days = {};
+  const mark = (month, day, label = "B/H") => {
+    days[toDateId(new Date(year, month - 1, day))] = label;
+  };
+  const weekday = (month, day) => new Date(year, month - 1, day).getDay();
+  const lastMonday = month => 31 - (weekday(month, 31) + 6) % 7;
+  if (weekday(1, 1) === 6) mark(1, 3);
+  if (weekday(1, 1) === 0) mark(1, 2);
+
+  // Gregorian Easter (Meeus/Jones/Butcher). Date normalisation handles month boundaries.
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const l = (32 + 2 * e + 2 * Math.floor(c / 4) - h - c % 4) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const easter = h + l - 7 * m + 114;
+  mark(Math.floor(easter / 31), easter % 31 - 1, "Good Friday");
+  mark(Math.floor(easter / 31), easter % 31 + 2, "Easter Monday");
+
+  mark(5, year === 2020 ? 8 : 1 + (8 - weekday(5, 1)) % 7);
+  if (year === 2022) {
+    mark(6, 2);
+    mark(6, 3);
+    mark(9, 19);
+  } else mark(5, lastMonday(5));
+  if (year === 2023) mark(5, 8);
+  mark(8, lastMonday(8));
+  if ([0, 6].includes(weekday(12, 25))) mark(12, 27);
+  if ([0, 6].includes(weekday(12, 26))) mark(12, 28);
+  recurringYears.set(year, days);
+  return days;
+}
+
+function readHolidayYears(events) {
+  const years = {};
+  if (!Array.isArray(events)) return years;
+  for (const event of events) {
+    const date = event?.date;
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        typeof event.title !== "string" || toDateId(parseLocalDate(date)) !== date) continue;
+    const year = date.slice(0, 4);
+    const days = (years[year] ??= {});
+    days[date] = ["Good Friday", "Easter Monday"].includes(event.title) ? event.title : "B/H";
+  }
+  // Use complete years only. A truncated response must not suppress later holidays.
+  for (const [year, days] of Object.entries(years)) {
+    const dates = Object.keys(days);
+    if (dates.length < 8 || !dates.some(id => id.includes("-01-")) ||
+        !dates.some(id => id.includes("-12-"))) delete years[year];
+  }
+  return years;
+}
+
+function cachedCalendar() {
+  try {
+    const data = JSON.parse(localStorage.getItem(HOLIDAY_CACHE));
+    return { years: readHolidayYears(data?.events), fetched: Number(data?.fetched) || 0 };
+  } catch {
+    return { years: {}, fetched: 0 };
+  }
+}
+
+function useHolidayCalendar(enabled) {
+  const [calendar, setCalendar] = useState(cachedCalendar);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    let request;
+    let fetched = calendar.fetched;
+    async function refresh() {
+      const age = Date.now() - fetched;
+      if (request || (age >= 0 && age < HOLIDAY_DAY && Object.keys(calendar.years).length)) return;
+      request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 8000);
+      try {
+        const response = await fetch("https://www.gov.uk/bank-holidays.json", {
+          credentials: "omit", referrerPolicy: "no-referrer", signal: request.signal,
+        });
+        if (!response.ok) return;
+        const events = (await response.json())?.["england-and-wales"]?.events;
+        const years = readHolidayYears(events);
+        if (!active || !Object.keys(years).length) return;
+        fetched = Date.now();
+        setCalendar({ years, fetched });
+        try {
+          localStorage.setItem(HOLIDAY_CACHE, JSON.stringify({ events, fetched }));
+        } catch { /* Private browsing may disallow persistence. */ }
+      } catch { /* Keep cached dates and local calculations available offline. */ }
+      finally {
+        clearTimeout(timeout);
+        request = null;
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, 3600000);
+    window.addEventListener("online", refresh);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("online", refresh);
+      request?.abort();
+    };
+  }, [enabled, calendar]);
+  return calendar.years;
+}
+
+function holidayNote(years, date, manual = "") {
+  if (!date) return manual;
+  const fixed = { "01-01": "New Year’s Day", "12-25": "Christmas Day", "12-26": "Boxing Day" };
+  const year = date.slice(0, 4);
+  const label = fixed[date.slice(5)] || (years[year] ?? recurringHolidays(Number(year)))[date];
+  if (!label) return manual;
+  const note = String(manual || "").trim();
+  const normalise = value => value.toLowerCase().replace(/[’']/g, "");
+  if (label === "B/H" ? /\b(?:b\s*\/?\s*h|bank holiday)\b/i.test(note)
+      : normalise(note).includes(normalise(label))) return note;
+  return note ? label + " · " + note : label;
+}
+
+function ShiftHeading({ label }) {
+  return <th>Shift{label && <><br /><em className="rota-pattern-week">{label}</em></>}</th>;
+}
+
 function handlePrint() {
   const printArea = document.querySelector(".rota-paper");
 
@@ -381,6 +512,14 @@ function handlePrint() {
             font-size: 14px;
             font-style: italic;
             color: #555;
+          }
+
+          .rota-table thead .rota-pattern-week {
+            display: inline-block !important;
+            margin-top: 0.18em;
+            font: italic 400 0.85em/1.2 Arial, sans-serif !important;
+            color: #555 !important;
+            white-space: nowrap;
           }
 
           .day-note {
@@ -881,6 +1020,11 @@ function App() {
   const [baseStaffText, setBaseStaffText] = useState("");
   const [baseVacantSlots, setBaseVacantSlots] = useState(0);
   const [user, setUser] = useState(null);
+  const holidayYears = useHolidayCalendar(Boolean(user));
+  const weekNote = (week, index, manual) => week && index
+    ? holidayNote(holidayYears, toDateId(addDays(week, Number(index) - 1)), manual)
+    : manual;
+
   const [authLoading, setAuthLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
   const [loadErrors, setLoadErrors] = useState({});
@@ -5066,18 +5210,28 @@ function App() {
     .sort((a, b) => b.weekStart.localeCompare(a.weekStart));
 
 
+  // Never infer a historical pattern from a different version after pruning.
+  const archivePattern = selectedArchive && baseVersions.find(
+    version => version.id === selectedArchive.baseVersionId
+  );
+  const archivePatternLabel = getVersionPatternLength(archivePattern) === 2
+    ? `Week ${getTemplateWeekForCalendarWeek(selectedArchive.weekStart, archivePattern)}`
+    : "";
   const archiveDayLabels = selectedArchive
     ? selectedArchive.days.map((day) => ({
         dayIndex: day.dayIndex,
         label: formatDayLabel(parseLocalDate(day.date)),
+        note: holidayNote(holidayYears, day.date, day.dayNote),
       }))
     : [];
 
+  const selectedNotes = getSelectedWeekDayNotes();
   const weeklyPatternLabel = getRotaWeekLabel(selectedWeek);
   const dayLabels = selectedWeek
     ? Array.from({ length: 7 }, (_, index) => ({
         dayIndex: index + 1,
         label: formatDayLabel(addDays(selectedWeek, index)),
+        note: weekNote(selectedWeek, index + 1, selectedNotes[index + 1]),
       }))
     : [];
 
@@ -5534,8 +5688,8 @@ function App() {
                 {scheduledDraft.status === "published" && <p>This week is already published. Make further changes in the Weekly Rota Editor.</p>}
                 <div className="scheduled-week-scroll">
                   <table className="rota-table scheduled-preview-table">
-                    <thead><tr><th>Shift</th>{DAYS.map(({ dayIndex, name }) => {
-                      const note = scheduledDraft.dayNotes?.[dayIndex] || scheduledDraft.dayNotes?.[String(dayIndex)] || "";
+                    <thead><tr><ShiftHeading label={getRotaWeekLabel(scheduledWeek)} />{DAYS.map(({ dayIndex, name }) => {
+                      const note = weekNote(scheduledWeek, dayIndex, scheduledDraft.dayNotes?.[dayIndex]);
                       const selected = scheduledDayNoteIndex === dayIndex;
                       return <th key={dayIndex} className={`${scheduledDraft.status !== "published" ? "clickable-day-heading" : ""} ${selected ? "selected-day-heading" : ""}`}
                         title={scheduledDraft.status !== "published" ? "Click to edit this day's note" : ""}
@@ -5609,7 +5763,7 @@ function App() {
                       </label>
                       <label className="day-note-input-label">Day Note
                         <input value={scheduledDayNoteText} onChange={(e) => setScheduledDayNoteText(e.target.value)}
-                          placeholder="e.g. Staff Meeting / New Meds" />
+                          placeholder={weekNote(scheduledWeek, scheduledDayNoteIndex) || "e.g. Staff Meeting / New Meds"} />
                       </label>
                     </div>
                     <div className="editor-actions">
@@ -5670,19 +5824,8 @@ function App() {
         <table className="rota-table">
           <thead>
             <tr>
-              <th>
-                Shift
-                {weeklyPatternLabel && (
-                  <>
-                    <br />
-                    <em className="rota-pattern-week">{weeklyPatternLabel}</em>
-                  </>
-                )}
-              </th>
+              <ShiftHeading label={weeklyPatternLabel} />
               {dayLabels.map((day) => {
-                const dayNotes = getSelectedWeekDayNotes();
-                const dayNote =
-                  dayNotes?.[day.dayIndex] || dayNotes?.[String(day.dayIndex)] || "";
                 const isDaySelected =
                   isEditor && Number(editDayNoteIndex) === Number(day.dayIndex);
 
@@ -5696,7 +5839,7 @@ function App() {
                     title={isEditor ? "Click to edit this day's note" : ""}
                   >
                     <div>{day.label}</div>
-                    {dayNote && <div className="day-note">{dayNote}</div>}
+                    {day.note && <div className="day-note">{day.note}</div>}
                   </th>
                 );
               })}
@@ -5772,12 +5915,7 @@ function App() {
                 title={isEditor ? "Tap to edit this day's note" : ""}
               >
                 <span>{day.label}</span>
-                {(() => {
-                  const dayNotes = getSelectedWeekDayNotes();
-                  const dayNote =
-                    dayNotes?.[day.dayIndex] || dayNotes?.[String(day.dayIndex)] || "";
-                  return dayNote ? <span className="day-note">{dayNote}</span> : null;
-                })()}
+                {day.note && <span className="day-note">{day.note}</span>}
               </h4>
 
               {SHIFTS.map((shift) => {
@@ -5945,7 +6083,7 @@ function App() {
                 <input
                   value={editDayNote}
                   onChange={(e) => setEditDayNote(e.target.value)}
-                  placeholder="e.g. Staff Meeting / New Meds"
+                  placeholder={weekNote(selectedWeek, editDayNoteIndex) || "e.g. Staff Meeting / New Meds"}
                 />
               </label>
             </div>
@@ -5986,20 +6124,13 @@ function App() {
                 <table className="rota-table">
                   <thead>
                     <tr>
-                      <th>Shift</th>
-                      {archiveDayLabels.map((day) => {
-                        const archivedDay = selectedArchive.days.find(
-                          (item) => item.dayIndex === day.dayIndex
-                        );
-                        return (
-                          <th key={day.dayIndex}>
-                            <div>{day.label}</div>
-                            {archivedDay?.dayNote && (
-                              <div className="day-note">{archivedDay.dayNote}</div>
-                            )}
-                          </th>
-                        );
-                      })}
+                      <ShiftHeading label={archivePatternLabel} />
+                      {archiveDayLabels.map((day) => (
+                        <th key={day.dayIndex}>
+                          <div>{day.label}</div>
+                          {day.note && <div className="day-note">{day.note}</div>}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
 
@@ -6043,15 +6174,15 @@ function App() {
                 </table>
 
                 <div className="mobile-rota-days">
-                  {selectedArchive.days.map((day) => (
+                  {selectedArchive.days.map((day, index) => (
                     <section
                       key={day.dayIndex}
                       className="mobile-day-card"
                     >
                       <h4>
                         <span>{formatDayLabel(parseLocalDate(day.date))}</span>
-                        {day.dayNote && (
-                          <span className="day-note">{day.dayNote}</span>
+                        {archiveDayLabels[index].note && (
+                          <span className="day-note">{archiveDayLabels[index].note}</span>
                         )}
                       </h4>
 

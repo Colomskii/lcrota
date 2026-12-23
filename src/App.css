@@ -4069,6 +4069,12 @@ textarea::placeholder {
 .payroll-form-grid .rota-staff-picker { gap: 6px; margin: 0; }
 .payroll-form-grid .rota-staff-picker-label { text-align: left; }
 .payroll-form-grid .rota-staff-picker-field { min-height: 40px; padding: 2px 8px; }
+/* Match the first-row controls without constraining long selected names. */
+:is(.sickness-panel, .payroll-actual-overrides) .payroll-form-grid .rota-staff-picker-field,
+:is(.sickness-panel, .payroll-actual-overrides) .payroll-form-grid > label > input:is([type="date"], [type="number"]) {
+  min-height: 48px;
+  flex-grow: 1;
+}
 .payroll-form-grid .rota-staff-search { min-width: 0; max-width: 100%; }
 .payroll-form-grid .rota-staff-chip { box-sizing: border-box; overflow-wrap: anywhere; }
 .payroll-period-controls { flex-wrap: wrap; }
