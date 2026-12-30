@@ -153,6 +153,12 @@ function managerCalendar(link) {
   return { covers, overlaps, sicknessSegments };
 }
 
+// An absent document and the listener's empty placeholder are the same state.
+// The first saved event has revision 0. Later events append to history.
+function managerLinkRevision(link) {
+  return link?.current ? link.history.length : -1;
+}
+
 const managerRef = () => doc(db, "management", "adminLink");
 
 // Keep the name and effective time of each assignment, including unlink events.
@@ -1306,7 +1312,7 @@ function App() {
   const managerId = managerLink?.current?.employeeId || "";
   const manager = employees.find(e => e.id === managerId);
   const managerReady = Boolean(managerLink && (!managerId || (manager && !manager.archived)));
-  const managerRevision = managerLink?.history?.length ?? -1;
+  const managerRevision = managerLinkRevision(managerLink);
   const managerVersion = useRef(null);
 
   useEffect(() => {
@@ -1315,7 +1321,7 @@ function App() {
     managerVersion.current = null;
     if (!isAdmin || !user || !initialRotaReady) return;
     function applyLink(link) {
-      managerVersion.current = link ? link.history.length : null;
+      managerVersion.current = link ? managerLinkRevision(link) : null;
       setManagerLink(link);
       setPayrollPreview([]);
       setPayrollShadows([]);
@@ -1350,7 +1356,7 @@ function App() {
         const ref = managerRef();
         const old = (await tx.get(ref)).data();
         if ((old?.current?.employeeId || "") !== managerId ||
-            (old?.history?.length ?? -1) !== managerRevision) {
+            managerLinkRevision(old) !== managerRevision) {
           throw new Error("The manager link changed. Refresh and try again.");
         }
         let name = "";
@@ -3659,7 +3665,7 @@ function App() {
     if (!managerReady) return;
     try {
       const latest = (await withReadDeadline(getDocFromServer(managerRef()), "Admin link")).data();
-      if ((latest?.history?.length ?? -1) !== managerRevision || managerVersion.current !== managerRevision)
+      if (managerLinkRevision(latest) !== managerRevision || managerVersion.current !== managerRevision)
         return alert("The Admin link changed. Calculate payroll again.");
     } catch {
       return alert("Could not verify the salaried manager. Reconnect and retry.");
