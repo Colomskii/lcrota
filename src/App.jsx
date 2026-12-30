@@ -1,4 +1,4 @@
-import { useId, useEffect, useRef, useState } from "react";
+import { useId, useMemo, useEffect, useRef, useState } from "react";
 import { jsPDF } from "jspdf";
 import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
@@ -16,6 +16,8 @@ import {
   setDoc,
   deleteDoc,
   writeBatch,
+  onSnapshot,
+  runTransaction,
   limit,
   startAfter,
   serverTimestamp,
@@ -96,6 +98,72 @@ async function auditedWrite(reference, nextData, options = {}) {
     });
   }
   await batch.commit();
+}
+
+// Payroll uses the UK rota date. Audit attribution still uses exact timestamps.
+function managerCalendar(link) {
+  const periods = [];
+  if (link?.current) {
+    const uk = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit"
+    });
+    // The last change on a date determines that whole rota day's designation.
+    const changes = new Map();
+    for (const event of [...link.history, link.current]) {
+      const [day, month, year] = uk.format(event.changedAt.toDate()).split("/");
+      changes.set(`${year}-${month}-${day}`, event.employeeId);
+    }
+    for (const [date, id] of changes) {
+      const last = periods[periods.length - 1];
+      if (last && !last.until) {
+        if (last.id === id) continue;
+        last.until = date;
+      }
+      if (id) periods.push({ id, start: date, until: "" });
+    }
+  }
+  function covers(id, start, end = start) {
+    return periods.some(p => p.id === id && p.start <= start && (!p.until || end < p.until));
+  }
+  function overlaps(id, start, end) {
+    return periods.some(p => p.id === id && p.start <= end && (!p.until || start < p.until));
+  }
+  // Split a sickness episode at each boundary, keeping only hourly segments.
+  function sicknessSegments(record) {
+    const { employeeId, startDate, endDate } = record;
+    if (!overlaps(employeeId, startDate, endDate)) return [record];
+    const segments = [];
+    let cursor = startDate;
+    function append(end) {
+      if (end < cursor) return;
+      const entries = Object.entries(record.absenceHoursByDate || {})
+        .filter(([day]) => day >= cursor && day <= end);
+      segments.push({ ...record, startDate: cursor, endDate: end, hourlySegment: true,
+        absenceHoursByDate: Object.fromEntries(entries) });
+    }
+    for (const p of periods) {
+      if (p.id !== employeeId || p.start > endDate || (p.until && p.until <= cursor)) continue;
+      if (p.start > cursor) append(toDateId(addDays(p.start, -1)));
+      if (!p.until || p.until > endDate) return segments;
+      cursor = p.until;
+    }
+    append(endDate);
+    return segments;
+  }
+  return { covers, overlaps, sicknessSegments };
+}
+
+const managerRef = () => doc(db, "management", "adminLink");
+
+// Keep the name and effective time of each assignment, including unlink events.
+function adminAuditName(entry, link) {
+  if (entry.actorEmail?.trim().toLowerCase() !== "editor@longcroft.local") return null;
+  if (!link?.current || !entry.createdAt) return "admin";
+  const event = [...link.history, link.current].reverse().find(({ changedAt }) =>
+    changedAt.seconds < entry.createdAt.seconds ||
+    (changedAt.seconds === entry.createdAt.seconds && changedAt.nanoseconds <= entry.createdAt.nanoseconds)
+  );
+  return event?.name || "admin";
 }
 
 const SHIFTS = ["Manager\n9am-5pm", "9am-5pm", "5pm-10pm", "10pm-9am"];
@@ -1042,9 +1110,14 @@ function App() {
     finally { setAuditBusy(false); }
   }
   function exportAuditJson() {
-    const data = auditEntries.map(({ createdAt, ...rest }) => ({
-      ...rest, createdAt: createdAt?.toDate?.()?.toISOString?.() || null
-    }));
+    const data = auditEntries.map(entry => {
+      const actorDisplayName = adminAuditName(entry, managerLink);
+      return {
+        ...entry,
+        ...(actorDisplayName ? { actorDisplayName } : {}),
+        createdAt: entry.createdAt?.toDate?.()?.toISOString?.() || null
+      };
+    });
     const blob = new Blob([JSON.stringify(data, null, 2)], {type:"application/json"});
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -1226,6 +1299,79 @@ function App() {
     userProfile?.username === "developer" && accountRole === "admin" &&
     userProfile?.accountEnabled === true && userProfile?.mustChangePassword !== true;
   const isAdmin = accountRole === "admin";
+  const [managerLink, setManagerLink] = useState(null);
+  const [managerError, setManagerError] = useState(false);
+  const [managerRetry, setManagerRetry] = useState(0);
+  const salary = useMemo(() => managerCalendar(managerLink), [managerLink]);
+  const managerId = managerLink?.current?.employeeId || "";
+  const manager = employees.find(e => e.id === managerId);
+  const managerReady = Boolean(managerLink && (!managerId || (manager && !manager.archived)));
+  const managerRevision = managerLink?.history?.length ?? -1;
+  const managerVersion = useRef(null);
+
+  useEffect(() => {
+    setManagerError(false);
+    setManagerLink(null);
+    managerVersion.current = null;
+    if (!isAdmin || !user || !initialRotaReady) return;
+    function applyLink(link) {
+      managerVersion.current = link ? link.history.length : null;
+      setManagerLink(link);
+      setPayrollPreview([]);
+      setPayrollShadows([]);
+      setPayrollUnmatchedNames([]);
+      setPayrollPeriodLabel("");
+    }
+    return onSnapshot(managerRef(), { includeMetadataChanges: true }, snap => {
+      if (snap.metadata.hasPendingWrites) return;
+      if (snap.metadata.fromCache) {
+        applyLink(null);
+        return;
+      }
+      setManagerError(false);
+      applyLink(snap.data() || { history: [], current: null });
+    }, error => {
+      console.error("Admin link unavailable", error);
+      applyLink(null);
+      setManagerError(true);
+    });
+  }, [isAdmin, user?.uid, initialRotaReady, managerRetry]);
+
+  async function changeManager(employee, checked) {
+    if (!isDeveloper || !managerLink || accountActionLoading || !employee?.id) return;
+    if (checked ? managerId : managerId !== employee.id) return;
+    const message = checked
+      ? `Link ${employee.displayName} to @admin? Hourly payroll excludes this employee from today (UK date) until unlinked. Earlier dates stay payable. Login permissions stay unchanged.`
+      : `Unlink ${employee.displayName} from @admin? Hourly payroll resumes today (UK date). Earlier manager dates stay excluded.`;
+    if (!window.confirm(message)) return;
+    setAccountActionLoading(true);
+    try {
+      await runTransaction(db, async tx => {
+        const ref = managerRef();
+        const old = (await tx.get(ref)).data();
+        if ((old?.current?.employeeId || "") !== managerId ||
+            (old?.history?.length ?? -1) !== managerRevision) {
+          throw new Error("The manager link changed. Refresh and try again.");
+        }
+        let name = "";
+        if (checked) {
+          const record = (await tx.get(doc(db, "employees", employee.id))).data();
+          if (!record || record.archived || record.displayName !== employee.displayName)
+            throw new Error("Employee details changed. Reload the register first.");
+          name = record.displayName;
+        }
+        tx.set(ref, {
+          history: old ? [...old.history, old.current] : [],
+          current: { employeeId: checked ? employee.id : "", name, changedBy: user.uid, changedAt: serverTimestamp() }
+        });
+      });
+    } catch (error) {
+      alert("Could not change the Admin link. " + error.message);
+    } finally {
+      setAccountActionLoading(false);
+    }
+  }
+
   const isSenior = accountRole === "senior" || accountRole === "editor";
   const isEditor = isAdmin || isSenior;
   const isIndividualStaff = Boolean(user && !isLegacyAdmin && !isLegacyViewer && !isEditor);
@@ -1955,6 +2101,7 @@ function App() {
   }
 
   async function archiveEmployee(employee, disableLogin = false) {
+    if (!managerLink || employee?.id === managerId) return alert("Check the Admin link and unlink the manager first.");
     if (!isAdmin || !employee?.id || archiveSubmittingRef.current) return;
     if (disableLogin && employee.authUid === user?.uid) {
       setArchiveError("You cannot disable the account you are currently using.");
@@ -2055,6 +2202,7 @@ function App() {
   // Staff type follows the login role unless a descriptive override is supplied.
   // This is display-only: it never grants or changes login permissions.
   function getEmployeeStaffType(employee) {
+    if (managerId && employee?.id === managerId) return "Manager";
     const override = String(employee?.staffTypeOverride || "").trim();
     if (override) return override;
     const role = employee?.authUid ? (employee.accountRole || employee.role || "staff") : "staff";
@@ -2223,6 +2371,7 @@ function App() {
   }
 
   async function deleteEmployee(employee) {
+    if (!managerLink || employee?.id === managerId) return alert("Check the Admin link and unlink the manager first.");
     if (!isAdmin || !employee?.id) return;
 
     if (
@@ -2592,8 +2741,9 @@ function App() {
   function sicknessHoursForPeriod(startDate, endDate) {
     const totals = new Map();
     sicknessAbsences.forEach((record) => {
+
       Object.entries(record.absenceHoursByDate || {}).forEach(([date, value]) => {
-        if (date < startDate || date > endDate) return;
+        if (date < startDate || date > endDate || salary.covers(record.employeeId, date)) return;
         totals.set(record.employeeId, (totals.get(record.employeeId) || 0) + Number(value || 0));
       });
     });
@@ -2796,18 +2946,18 @@ function App() {
   function getActualHoursOverridesForPeriod(startDate, endDate) {
     const result = new Map();
     actualHoursOverrides
-      .filter((item) => item.date >= startDate && item.date <= endDate)
+      .filter((item) => !salary.covers(item.employeeId, item.date) && item.date >= startDate && item.date <= endDate)
       .forEach((item) => result.set(`${item.employeeId}|${item.date}`, Number(item.hours || 0)));
     return result;
   }
 
   function getAdjustmentHoursForPeriod(startDate, endDate, employeeList = employees) {
-    const totals = new Map(employeeList.map((employee) => [employee.id, 0]));
+    const totals = new Map(employeeList.filter(e => !salary.covers(e.id, startDate, endDate)).map((employee) => [employee.id, 0]));
     payrollAdjustments
       .filter((adjustment) => adjustment.date >= startDate && adjustment.date <= endDate)
       .forEach((adjustment) => {
         (adjustment.employees || []).forEach((selected) => {
-          if (!totals.has(selected.employeeId)) return;
+          if (!totals.has(selected.employeeId) || salary.covers(selected.employeeId, adjustment.date)) return;
           totals.set(selected.employeeId, (totals.get(selected.employeeId) || 0) + Number(adjustment.hours || 0));
         });
       });
@@ -2815,7 +2965,7 @@ function App() {
   }
 
   function buildPayrollPreviewFromDays(
-    days,
+    days, startDate, endDate,
     employeeList = employees,
     contractedHoursByEmployee = new Map(),
     annualLeaveHoursByEmployee = new Map(),
@@ -2827,6 +2977,7 @@ function App() {
     const unmatched = new Set();
 
     employeeList.forEach((employee) => {
+      if (salary.covers(employee.id, startDate, endDate)) return;
       const weeklyContractedHours = Number(employee.contractedHours || 0);
       totals.set(employee.id, {
         employeeId: employee.id,
@@ -2863,6 +3014,7 @@ function App() {
             return;
           }
 
+          if (salary.covers(employee.id, day.date)) return;
           const current = totals.get(employee.id);
           current.workedHours += shiftHours;
           current.rotaWorkedHours += shiftHours;
@@ -3234,6 +3386,7 @@ function App() {
     const lastCoveredDate = toDateId(addDays(endWeekId, 6));
 
     employeeList.forEach((employee) => {
+      if (salary.covers(employee.id, startDate, endDate)) return;
       contractedHoursByEmployee.set(employee.id, 0);
       annualLeaveHoursByEmployee.set(employee.id, 0);
     });
@@ -3278,7 +3431,7 @@ function App() {
       const employee = resolvePayrollEmployee(leave.staffName, employeeList);
       if (!employee) return;
       Object.entries(leave.leaveHoursByDate).forEach(([dateId, rawHours]) => {
-        if (dateId < startWeekId || dateId > lastCoveredDate) return;
+        if (dateId < startWeekId || dateId > lastCoveredDate || salary.covers(employee.id, dateId)) return;
         confirmedDates.add(`${employee.id}|${dateId}`);
         creditLeave(employee.id, dateId, Number(rawHours), "confirmed");
       });
@@ -3298,7 +3451,7 @@ function App() {
           const baseStaff = baseRota?.[dayIndex]?.[shift]?.staff || [];
           baseStaff.forEach((staffName) => {
             const employee = resolvePayrollEmployee(staffName, employeeList);
-            if (!employee || confirmedDates.has(`${employee.id}|${dateId}`)) return;
+            if (!employee || salary.covers(employee.id, dateId) || confirmedDates.has(`${employee.id}|${dateId}`)) return;
             const onLeave = payrollAnnualLeave.some((leave) =>
               !leave?.leaveHoursByDate &&
               resolvePayrollEmployee(leave.staffName, employeeList)?.id === employee.id &&
@@ -3321,13 +3474,17 @@ function App() {
     // allowance because payrollWeekContractHours prorates by calendar day;
     // that separate, existing rule is deliberately preserved.
     employeeList.forEach((employee) => {
+      if (salary.covers(employee.id, startDate, endDate)) return;
       let contractedTotal = 0;
       let annualLeaveTotal = 0;
       for (let weekId = startWeekId; weekId <= endWeekId;
         weekId = toDateId(addDays(weekId, 7))) {
         const weekEndId = toDateId(addDays(weekId, 6));
         const weeklyContract = payrollWeekContractHours(employee, weekId);
-        const completeWeek = weekId >= startDate && weekEndId <= endDate;
+        // Treat a handover like a partial payroll week. Only hourly base
+        // shifts consume the weekly cap, even when payroll spans the full week.
+        const completeWeek = weekId >= startDate && weekEndId <= endDate &&
+          !salary.overlaps(employee.id, weekId, weekEndId);
 
         if (completeWeek) {
           contractedTotal += weeklyContract;
@@ -3340,7 +3497,7 @@ function App() {
           for (let dayIndex = 1; dayIndex <= 7 && remainingWeeklyContract > 0; dayIndex += 1) {
             const dateId = toDateId(addDays(weekId, dayIndex - 1));
             // Bank/zero-hours dates cannot generate contractual hours.
-            if (contractHoursForDate(employee, dateId) <= 0) continue;
+            if (salary.covers(employee.id, dateId) || contractHoursForDate(employee, dateId) <= 0) continue;
             for (const shift of SHIFTS) {
               if (remainingWeeklyContract <= 0) break;
               const shiftHours = PAYROLL_SHIFT_HOURS[shift];
@@ -3392,6 +3549,7 @@ function App() {
   }
 
   async function generatePayrollPreview() {
+    if (!managerReady) return;
     if (!isEditor) return;
     if (["employees", "annualLeave", "annualLeaveArchive", "payrollAdjustments", "sickness", "archive"].some((key) => loadStatus[key] !== "ready")) {
       alert("Payroll cannot be calculated until all required records have loaded. Please retry any failed sections.");
@@ -3467,7 +3625,7 @@ function App() {
       const actualHoursOverrideMap = getActualHoursOverridesForPeriod(periodStart, periodEnd);
 
       const result = buildPayrollPreviewFromDays(
-        days,
+        days, periodStart, periodEnd,
         employees,
         contractedHoursByEmployee,
         annualLeaveHoursByEmployee,
@@ -3475,8 +3633,9 @@ function App() {
         actualHoursOverrideMap,
         sicknessHoursForPeriod(periodStart, periodEnd)
       );
+      if (managerVersion.current !== managerRevision) return;
       setPayrollShadows(days.flatMap((day) => (day.shifts || []).flatMap((shift) =>
-        (shift.staff || []).filter(isShadow).map((name) => ({
+        (shift.staff || []).filter(name => isShadow(name) && !salary.covers(resolvePayrollEmployee(name, employees)?.id, day.date)).map((name) => ({
           date: day.date, shift: shift.shift,
           name: resolvePayrollEmployee(name, employees)?.displayName || stripShadow(name),
         }))
@@ -3496,7 +3655,15 @@ function App() {
     }
   }
 
-  function handlePayrollPdf() {
+  async function handlePayrollPdf() {
+    if (!managerReady) return;
+    try {
+      const latest = (await withReadDeadline(getDocFromServer(managerRef()), "Admin link")).data();
+      if ((latest?.history?.length ?? -1) !== managerRevision || managerVersion.current !== managerRevision)
+        return alert("The Admin link changed. Calculate payroll again.");
+    } catch {
+      return alert("Could not verify the salaried manager. Reconnect and retry.");
+    }
     if (payrollPreview.length === 0) {
       alert("Calculate the payroll hours before creating the PDF.");
       return;
@@ -3511,15 +3678,19 @@ function App() {
           : payrollEndDate;
 
       const periodAdjustments = payrollAdjustments
+        .map(item => ({ ...item, employees: (item.employees || []).filter(e => !salary.covers(e.employeeId, item.date)) }))
+        .filter(item => item.employees.length)
         .filter(
           (adjustment) =>
             adjustment.date >= periodStart && adjustment.date <= periodEnd
         )
         .sort((a, b) => a.date.localeCompare(b.date));
 
-      const periodSickness = sicknessAbsences.filter((item) => item.startDate <= periodEnd && item.endDate >= periodStart);
+      const periodSickness = sicknessAbsences.flatMap(salary.sicknessSegments)
+        .filter(item => item.startDate <= periodEnd && item.endDate >= periodStart);
 
       const periodOverrides = actualHoursOverrides
+        .filter(item => !salary.covers(item.employeeId, item.date))
         .filter(
           (override) =>
             override.date >= periodStart && override.date <= periodEnd
@@ -3700,10 +3871,10 @@ function App() {
             pdf.setFontSize(9.5);
             pdf.text(displayName, margin, cursorY);
             cursorY += 5;
-            addNote(`Full recorded sickness period: ${formatAnnualLeaveDate(record.startDate)} to ${formatAnnualLeaveDate(record.endDate)} (${fullPeriodDays} calendar days).`);
+            addNote(`${record.hourlySegment ? "Hourly sickness segment" : "Full recorded sickness period"}: ${formatAnnualLeaveDate(record.startDate)} to ${formatAnnualLeaveDate(record.endDate)} (${fullPeriodDays} calendar days).`);
             addNote(`Selected payroll period: ${formatAnnualLeaveDate(periodStart)} to ${formatAnnualLeaveDate(periodEnd)} - ${Number(periodHours.toFixed(2))}h missed.`);
             if (!episodeWithinPeriod) {
-              addNote(`Whole recorded episode: ${Number(fullEpisodeHours.toFixed(2))}h confirmed missed (includes dates outside this payroll period).`);
+              addNote(`${record.hourlySegment ? "Whole hourly segment" : "Whole recorded episode"}: ${Number(fullEpisodeHours.toFixed(2))}h confirmed missed (includes dates outside this payroll period).`);
             }
             if (record.note?.trim()) addNote(`Administrative note: ${record.note.trim()}`);
 
@@ -5693,16 +5864,17 @@ function App() {
               <p>Changes made by editorial accounts appear here. Export will contain <b>only</b> currently loaded entries.</p>
               <div className="audit-actions">
                 <button type="button" disabled={auditBusy} onClick={() => loadAuditEntries(true)}>Refresh</button>
-                <button type="button" disabled={!auditEntries.length} onClick={exportAuditJson}>Export loaded JSON</button>
+                <button type="button" disabled={!auditEntries.length || !managerLink} onClick={exportAuditJson}>Export loaded JSON</button>
               </div>
               {auditError && <p className="audit-error">{auditError}</p>}
+              {!managerLink && <p role="status">Admin names unavailable until the manager link is verified.</p>}
               <div className="audit-list">{auditEntries.map(entry =>
                 <article className="audit-item" key={entry.id}>
                   <div className="audit-entry-date">{entry.createdAt?.toDate?.()?.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "medium" }) || "Pending"}</div>
                   <div className="audit-entry-change">Change: <strong>{entry.action}</strong> — {entry.targetPath}</div>
                   <small className="audit-entry-actor">{entry.actorEmail || entry.actorUid || "Unknown"}{(() => {
                     if ((entry.actorEmail || "").trim().toLowerCase() === "editor@longcroft.local") {
-                      return " | admin";
+                      return ` | ${adminAuditName(entry, managerLink)}`;
                     }
                     const emailUsername = (entry.actorEmail || "").split("@")[0].toLowerCase();
                     const matchedEmployee = employees.find(employee =>
@@ -6529,12 +6701,17 @@ function App() {
                 </>
               )}
 
+              {!managerReady && <p role="status">
+                {managerError ? "Cannot verify the Admin link. Check Firestore permissions." :
+                  managerId ? "Linked manager unavailable. Check the employee register." : "Checking the Admin link…"}
+                {" "}<button type="button" onClick={() => setManagerRetry(n => n + 1)}>Retry</button>
+              </p>}
               <div className="payroll-calculate-actions">
                 <button
                   type="button"
                   onClick={generatePayrollPreview}
                   disabled={
-                    payrollPreviewLoading ||
+                    !managerReady || payrollPreviewLoading ||
                     ["employees", "annualLeave", "annualLeaveArchive", "payrollAdjustments", "sickness", "archive"].some((key) => loadStatus[key] !== "ready") ||
                     (payrollMode === "weekly" ? !payrollWeek : !payrollStartDate || !payrollEndDate)
                   }
@@ -6807,7 +6984,11 @@ function App() {
                 <div className="payroll-employee-table-wrap employee-register-table-wrap">
                   <table className="payroll-employee-table employee-register-table">
                     <thead><tr><th>System Account</th><th>Access Role</th><th>Actions</th></tr></thead>
-                    <tbody><tr><td><strong>Admin</strong> (@admin)</td><td>Administrator</td>
+                    <tbody><tr><td><strong>Admin</strong> (@admin)
+                      {managerId && <div>{manager?.displayName || managerLink.current.name}</div>}
+                      {managerId && !managerReady && loadStatus.employees === "ready" &&
+                        <button type="button" disabled={accountActionLoading} onClick={() => changeManager({id: managerId, displayName: managerLink.current.name}, false)}>Unlink missing or archived manager</button>}
+                    </td><td>Administrator</td>
                       <td><div className="payroll-row-actions employee-register-actions">
                         <button type="button" onClick={() => openAccountManager({ id: "system-admin", systemAdmin: true, authUid: "protected", displayName: "Admin (Manager)", username: "admin", accountRole: "admin" })}>Account</button>
                       </div></td></tr></tbody>
@@ -6855,6 +7036,8 @@ function App() {
                               <button
                                 type="button"
                                 className="danger"
+                                disabled={!managerLink || employee.id === managerId}
+                                title={employee.id === managerId ? "Unlink Admin before archiving the manager" : undefined}
                                 onClick={() => openArchiveEmployeeDialog(employee)}
                               >
                                 Archive
@@ -6886,6 +7069,15 @@ function App() {
                       <button type="button" onClick={handleResetEmployeePassword} disabled={accountActionLoading || temporaryPassword.length < 12}>Reset to Temporary Password</button>
                     </div>
                   ) : <>
+                  {isDeveloper && managerLink && (!managerId || managerId === accountEmployee.id) && (
+                    <label className="manager-link-option">
+                      <input type="checkbox" checked={managerId === accountEmployee.id}
+                        disabled={accountActionLoading} onChange={e => changeManager(accountEmployee, e.target.checked)} />
+                      <span><strong>Link to Admin (@admin) as Manager</strong>
+                        <small>Names future Admin audit entries and excludes only linked rota dates from hourly payroll. Changes apply from today (UK time). Personal login access stays unchanged.</small>
+                      </span>
+                    </label>
+                  )}
                   <div className="account-login-summary">
                     <div>
                       <span className="account-summary-label">Login Account</span>
