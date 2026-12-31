@@ -15,6 +15,7 @@ import {
   doc,
   setDoc,
   deleteDoc,
+  deleteField,
   writeBatch,
   onSnapshot,
   runTransaction,
@@ -1070,12 +1071,121 @@ function WeekNavigation({ children, daysRef, ready, editor }) {
   return <div className="week-nav" ref={row}>{children}</div>;
 }
 
+function PasskeyReminder({ user, openPasskeySettings }) {
+  const [tip, setTip] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const owner = useRef(user); // Parent keys this component by UID.
+  const pending = useRef(null);
+
+  useEffect(() => {
+    let mounted = true;
+    function check() {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", check);
+      // Share the request across React Strict Mode effect replays.
+      pending.current ??= passkeyRequest("setupReminder", {}, owner.current);
+      pending.current.then(result => {
+        if (mounted && result.show === true) setTip(result);
+      }).catch(() => {}); // A failed reminder must never block sign-in.
+    }
+    document.addEventListener("visibilitychange", check);
+    check();
+    return () => {
+      mounted = false;
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+
+  async function stopReminders() {
+    setSaving(true);
+    setFailed(false);
+    try {
+      const result = await passkeyRequest("stopReminders", {}, user);
+      if (result.stopped !== true) throw new Error("Preference not saved");
+      setTip(null);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!tip) return null;
+  return (
+    <aside className="lc-passkey-tip" aria-label="Passkey setup">
+      <button type="button" className="theme-toggle" aria-label="Open passkey setup" onClick={openPasskeySettings}><PasskeyIcon /></button>
+      <div><strong>Sign in faster with a passkey</strong>
+        <p>Tap the face icon beside the sun or moon, then choose <b>Add passkey</b>. Your password will still work.</p>
+        {tip.canStop && <button type="button" className="lc-tip-stop" disabled={saving}
+          onClick={stopReminders}>{saving ? "Saving…" : "Don’t show again"}</button>}
+        {failed && <p role="alert">Couldn’t save your preference. Please try again.</p>}
+      </div>
+      <button type="button" className="lc-tip-close" aria-label="Dismiss passkey tip" disabled={saving} onClick={() => setTip(null)}>×</button>
+    </aside>
+  );
+}
+
 function PasskeyIcon() {
   return (<svg className="lc-face-scan" aria-hidden="true" viewBox="0 0 24 24" width="21" height="21"
                   fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M8 2.5H5.5a3 3 0 0 0-3 3V8M16 2.5h2.5a3 3 0 0 1 3 3V8M2.5 16v2.5a3 3 0 0 0 3 3H8M21.5 16v2.5a3 3 0 0 1-3 3H16"/>
                   <path d="M7.7 8.3v2.2m8.6-2.2v2.2M12 8.3v4a1 1 0 0 1-1 1h-.5M8.3 15.8q3.7 3.1 7.4 0"/>
                 </svg>);
+}
+
+function WeeklyEditDialog({ title, week, close, children }) {
+  const dialog = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  async function submit(action) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (await action() !== false) close();
+    } catch {
+      setError("Couldn’t confirm the change. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialog} className="weekly-edit" aria-labelledby="weekly-edit-title"
+      onCancel={event => { event.preventDefault(); if (!busy) close(); }}
+      onKeyDownCapture={event => {
+        if (event.key === "Escape" && event.currentTarget.querySelector(".rota-staff-options, .rota-shadow-menu"))
+          event.preventDefault();
+      }}>
+      <header>
+        <div><h2 id="weekly-edit-title">{title}</h2>
+          <span>W/C {formatWeekCommencing(week)}</span></div>
+        <button type="button" disabled={busy} onClick={close} aria-label="Close editor">×</button>
+      </header>
+      <fieldset disabled={busy}>{children(submit)}</fieldset>
+      {busy && <p role="status">Saving…</p>}
+      {error && <p role="alert">{error}</p>}
+    </dialog>
+  );
+}
+
+function weeklyEditTrigger(enabled, open) {
+  return enabled ? {
+    tabIndex: 0, "aria-haspopup": "dialog", onClick: open,
+    onKeyDown: event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
+      }
+    },
+  } : {};
 }
 
 function App() {
@@ -1297,15 +1407,8 @@ function App() {
   const [passkeyAvailable, setPasskeyAvailable] = useState(false);
   const [passkeyNotice, setPasskeyNotice] = useState(null);
   const [passkeyCheck, setPasskeyCheck] = useState(0);
-  const [passkeyDismissed, setPasskeyDismissed] = useState(false);
   const passkeyEligible = !!user && passkeyNotice?.uid === user.uid && passkeyNotice.eligible === true;
   const passkeyChecked = !!user && passkeyNotice?.uid === user.uid;
-  const passkeyHint = passkeyEligible && passkeyNotice.hasActive === false && !passkeyDismissed;
-  const hintKey = uid => "lc.passkey.dismissed.v1." + uid;
-  function dismissPasskeyHint() {
-    setPasskeyDismissed(true);
-    try { sessionStorage.setItem(hintKey(user.uid), "1"); } catch { /* memory fallback */ }
-  }
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [passwordLoginBusy, setPasswordLoginBusy] = useState(false);
   const loginInProgress = useRef(false);
@@ -1334,8 +1437,6 @@ function App() {
   useEffect(() => {
     let current = true;
     setPasskeyNotice(null);
-    try { setPasskeyDismissed(!!user && sessionStorage.getItem(hintKey(user.uid)) === "1"); }
-    catch { setPasskeyDismissed(false); }
     setPasskeyDialog(false);
     setPasskeyKeys([]);
     setPasskeyLabel("");
@@ -5028,8 +5129,7 @@ function App() {
   async function loadOverrides(weekId = selectedWeek) {
     if (!weekId) return;
     const requestId = ++overridesWeekRequestRef.current;
-    setOverridesLoading(true);
-    setLoadedOverridesForWeek("");
+    // Keep the current table mounted while refreshing after a write.
     setWeekReadErrors((previous) => ({ ...previous, overrides: "" }));
 
     try {
@@ -5184,22 +5284,10 @@ function App() {
     };
   }, [user, selectedWeek, loadedBaseForWeek, loadedOverridesForWeek, overridesLoading]);
 
+  const [weeklyEditor, setWeeklyEditor] = useState(null);
   useEffect(() => {
-    if (!user || !selectedWeek) {
-      setEditDayNote("");
-      return;
-    }
-
-    if (!editDayNoteIndex) {
-      setEditDayNote("");
-      return;
-    }
-
-    const notes = getSelectedWeekDayNotes();
-    setEditDayNote(
-      notes?.[editDayNoteIndex] || notes?.[String(editDayNoteIndex)] || ""
-    );
-  }, [user, selectedWeek, weeks, editDayNoteIndex]);
+    setWeeklyEditor(null);
+  }, [user?.uid, isEditor, selectedWeek, adminView]);
 
   async function login(event) {
     event.preventDefault();
@@ -5302,6 +5390,7 @@ function App() {
     const override = overrides?.[dayIndex]?.[shift];
     const baseStaff = rota?.[dayIndex]?.[shift]?.staff || [];
 
+    setWeeklyEditor("shift");
     setEditDayIndex(dayIndex);
     setEditShift(shift);
     setEditStaffText((override?.staff ?? baseStaff).join("\n"));
@@ -5576,7 +5665,7 @@ function App() {
     if (!selectedWeek || !isEditor) return;
     if (loadStatus.employees !== "ready") {
       alert("The employee register has not loaded. Retry that section before editing shifts.");
-      return;
+      return false;
     }
 
     const staff = canonicaliseRegisteredStaffNames(
@@ -5611,10 +5700,6 @@ function App() {
 
     await auditedWrite(doc(db, "rotaWeeks", selectedWeek, "overrides", overrideId), null, { delete: true });
 
-    setEditStaffText("");
-    setEditVacantSlots(0);
-    setEditNote("");
-
     await loadOverrides();
   }
 
@@ -5627,51 +5712,20 @@ function App() {
     if (!isEditor) return;
 
     const notes = getSelectedWeekDayNotes();
+    setWeeklyEditor("day");
     setEditDayNoteIndex(Number(dayIndex));
     setEditDayNote(notes?.[dayIndex] || notes?.[String(dayIndex)] || "");
   }
 
-  async function saveDayNote() {
-    if (!selectedWeek || !isEditor || !editDayNoteIndex) return;
-
-    const week = weeks.find((item) => normaliseWeekId(item) === selectedWeek);
-    const currentNotes = week?.dayNotes || {};
-    const nextNotes = {
-      ...currentNotes,
-      [String(editDayNoteIndex)]: editDayNote.trim(),
-    };
-
-    await setDoc(
-      doc(db, "rotaWeeks", selectedWeek),
-      {
-        dayNotes: nextNotes,
-        updatedAt: new Date().toISOString(),
-        updatedBy: user?.email || "unknown",
-      },
-      { merge: true }
-    );
-
-    await loadWeeks();
-  }
-
-  async function clearDayNote() {
-    if (!selectedWeek || !isEditor || !editDayNoteIndex) return;
-
-    const week = weeks.find((item) => normaliseWeekId(item) === selectedWeek);
-    const nextNotes = { ...(week?.dayNotes || {}) };
-    delete nextNotes[String(editDayNoteIndex)];
-
-    await setDoc(
-      doc(db, "rotaWeeks", selectedWeek),
-      {
-        dayNotes: nextNotes,
-        updatedAt: new Date().toISOString(),
-        updatedBy: user?.email || "unknown",
-      },
-      { merge: true }
-    );
-
-    setEditDayNote("");
+  async function writeDayNote(clear) {
+    if (!selectedWeek || !isEditor || !editDayNoteIndex) return false;
+    // Merge only the selected day. Omitting a key from a merged map would
+    // leave the old note in Firestore when other days also have notes.
+    await setDoc(doc(db, "rotaWeeks", selectedWeek), {
+      dayNotes: { [String(editDayNoteIndex)]: clear ? deleteField() : editDayNote.trim() },
+      updatedAt: new Date().toISOString(),
+      updatedBy: user?.email || "unknown",
+    }, { merge: true });
     await loadWeeks();
   }
 
@@ -6035,13 +6089,8 @@ function App() {
             )}
           </div>
         </div>
-          {passkeyHint && !passkeyDialog && <aside className="lc-passkey-tip" aria-label="Passkey setup">
-            <button type="button" className="theme-toggle" aria-label="Open passkey setup" onClick={openPasskeySettings}><PasskeyIcon /></button>
-            <div><strong>Sign in faster with a passkey</strong>
-              <p>Tap the face icon beside the sun or moon, then choose <b>Add passkey</b>. Your password will still work.</p>
-            </div>
-            <button type="button" className="lc-tip-close" aria-label="Dismiss passkey tip" onClick={dismissPasskeyHint}>×</button>
-          </aside>}
+          {passkeyEligible && passkeyNotice.hasActive === false && !passkeyDialog &&
+            <PasskeyReminder key={user.uid} user={user} openPasskeySettings={openPasskeySettings} />}
           {isAdmin && auditOpen && <div className="audit-backdrop" onClick={() => setAuditOpen(false)}>
             <section className="audit-dialog" role="dialog" aria-modal="true" aria-label="Audit log"
               onClick={event => event.stopPropagation()}>
@@ -6358,12 +6407,12 @@ function App() {
               <ShiftHeading label={weeklyPatternLabel} />
               {dayLabels.map((day) => {
                 const isDaySelected =
-                  isEditor && Number(editDayNoteIndex) === Number(day.dayIndex);
+                  isEditor && weeklyEditor === "day" && Number(editDayNoteIndex) === Number(day.dayIndex);
 
                 return (
                   <th
                     key={day.dayIndex}
-                    onClick={() => loadDayNoteIntoEditor(day.dayIndex)}
+                    {...weeklyEditTrigger(isEditor, () => loadDayNoteIntoEditor(day.dayIndex))}
                     className={`${isEditor ? "clickable-day-heading" : ""} ${
                       isDaySelected ? "selected-day-heading" : ""
                     }`}
@@ -6394,14 +6443,14 @@ function App() {
                   const vacantSlots = override?.vacantSlots ?? rota?.[day.dayIndex]?.[shift]?.vacantSlots ?? 0;
 
                   const isSelected =
-                    isEditor &&
+                    isEditor && weeklyEditor === "shift" &&
                     Number(editDayIndex) === Number(day.dayIndex) &&
                     editShift === shift;
 
                   return (
                     <td
                       key={`${day.dayIndex}-${shift}`}
-                      onClick={() => loadCellIntoEditor(day.dayIndex, shift)}
+                      {...weeklyEditTrigger(isEditor, () => loadCellIntoEditor(day.dayIndex, shift))}
                       className={`${isEditor ? "clickable-cell" : ""} ${
                         isSelected ? "selected-cell" : ""
                       }`}
@@ -6437,9 +6486,9 @@ function App() {
           {dayLabels.map((day) => (
             <section key={day.dayIndex} className="mobile-day-card">
               <h4
-                onClick={() => loadDayNoteIntoEditor(day.dayIndex)}
+                {...weeklyEditTrigger(isEditor, () => loadDayNoteIntoEditor(day.dayIndex))}
                 className={
-                  isEditor && Number(editDayNoteIndex) === Number(day.dayIndex)
+                  isEditor && weeklyEditor === "day" && Number(editDayNoteIndex) === Number(day.dayIndex)
                     ? "selected-day-heading"
                     : ""
                 }
@@ -6459,7 +6508,7 @@ function App() {
                 const vacantSlots = override?.vacantSlots ?? rota?.[day.dayIndex]?.[shift]?.vacantSlots ?? 0;
 
                 const isSelected =
-                  isEditor &&
+                  isEditor && weeklyEditor === "shift" &&
                   Number(editDayIndex) === Number(day.dayIndex) &&
                   editShift === shift;
 
@@ -6502,140 +6551,138 @@ function App() {
           ))}
         </div>
 
-        {isEditor && (
-          <>
-          <section className="editor-panel">
-            <h2>Override Editor</h2>
-
-            <div className="editor-grid">
-              <label>
-                Day
-                <select
-                  value={editDayIndex}
-                  onChange={(e) => setEditDayIndex(Number(e.target.value))}
-                >
-                  {DAYS.map((day) => (
-                    <option key={day.dayIndex} value={day.dayIndex}>
-                      {day.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                Shift
-                <select
-                  value={editShift}
-                  onChange={(e) => setEditShift(e.target.value)}
-                >
-                  {SHIFTS.map((shift) => (
-                    <option key={shift} value={shift}>
-                      {shift}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                Vacant Slots
-                <input
-                  type="number"
-                  min="0"
-                  value={editVacantSlots}
-                  onChange={(e) => setEditVacantSlots(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <RotaStaffPicker
-              employees={isAdmin ? employees : staffDirectory}
-              value={editStaffText.split("\n").map((name) => name.trim()).filter(Boolean)}
-              onChange={(staff) => setEditStaffText(staff.join("\n"))}
-              allowShadow
-              disabled={loadStatus.employees !== "ready"}
-            />
-
-            <label className="editor-full">
-              Note
-              <input
-                value={editNote}
-                onChange={(e) => setEditNote(e.target.value)}
-                placeholder="Bank Required / Annual Leave / Sickness"
-              />
-            </label>
-
-            <div className="editor-actions">
-              <button type="button" onClick={loadSelectedCellIntoEditor}>
-                Load Selected Cell
-              </button>
-
-              <button type="button" onClick={saveOverride}>
-                Save Override
-              </button>
-
-              <button type="button" className="danger" onClick={clearOverride}>
-                Clear Override
-              </button>
-            </div>
-          </section>
-
-          <section className="editor-panel day-note-editor">
-            <h2>Day Note</h2>
-            <p className="note">
-              Add a short note for the whole day. Click a day heading above to select it.
-            </p>
-
-            <div className="day-note-editor-grid">
-              <label>
-                Day
-                <select
-                  value={editDayNoteIndex ?? ""}
-                  onChange={(e) => {
-                    if (!e.target.value) {
-                      setEditDayNoteIndex(null);
-                      setEditDayNote("");
-                      return;
-                    }
-                    const dayIndex = Number(e.target.value);
-                    loadDayNoteIntoEditor(dayIndex);
-                  }}
-                >
-                  <option value="">Select a day</option>
-                  {DAYS.map((day) => (
-                    <option key={day.dayIndex} value={day.dayIndex}>
-                      {day.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="day-note-input-label">
-                Day Note
-                <input
-                  value={editDayNote}
-                  onChange={(e) => setEditDayNote(e.target.value)}
-                  placeholder={weekNote(selectedWeek, editDayNoteIndex) || "e.g. Staff Meeting / New Meds"}
-                />
-              </label>
-            </div>
-
-            <div className="editor-actions">
-              <button type="button" onClick={saveDayNote} disabled={!editDayNoteIndex}>
-                Save Day Note
-              </button>
-              <button
-                type="button"
-                className="danger"
-                onClick={clearDayNote}
-                disabled={!editDayNoteIndex}
-              >
-                Clear Day Note
-              </button>
-            </div>
-          </section>
-          </>
-        )}
               </>
+            )}
+            {isEditor && weeklyEditor && (
+              <WeeklyEditDialog title={weeklyEditor === "shift" ? "Override Editor" : "Day Note"}
+                week={selectedWeek} close={() => setWeeklyEditor(null)}>
+                {submit => weeklyEditor === "shift" ?
+                  <section className="editor-panel">
+                    <div className="editor-grid">
+                      <label>
+                        Day
+                        <select
+                          value={editDayIndex}
+                          onChange={(e) => loadCellIntoEditor(Number(e.target.value), editShift)}
+                        >
+                          {DAYS.map((day) => (
+                            <option key={day.dayIndex} value={day.dayIndex}>
+                              {day.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Shift
+                        <select
+                          value={editShift}
+                          onChange={(e) => loadCellIntoEditor(editDayIndex, e.target.value)}
+                        >
+                          {SHIFTS.map((shift) => (
+                            <option key={shift} value={shift}>
+                              {shift}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label>
+                        Vacant Slots
+                        <input
+                          type="number"
+                          min="0"
+                          value={editVacantSlots}
+                          onChange={(e) => setEditVacantSlots(e.target.value)}
+                        />
+                      </label>
+                    </div>
+
+                    <RotaStaffPicker key={editDayIndex + "-" + editShift}
+                      employees={isAdmin ? employees : staffDirectory}
+                      value={editStaffText.split("\n").map((name) => name.trim()).filter(Boolean)}
+                      onChange={(staff) => setEditStaffText(staff.join("\n"))}
+                      allowShadow
+                      disabled={loadStatus.employees !== "ready"}
+                    />
+
+                    <label className="editor-full">
+                      Note
+                      <input
+                        value={editNote}
+                        onChange={(e) => setEditNote(e.target.value)}
+                        placeholder="Bank Required / Annual Leave / Sickness"
+                      />
+                    </label>
+
+                    <div className="editor-actions">
+                      <button type="button" onClick={loadSelectedCellIntoEditor}>
+                        Load Selected Cell
+                      </button>
+
+                      <button type="button" className="weekly-save" onClick={() => submit(saveOverride)}>
+                        Save Override
+                      </button>
+
+                      <button type="button" className="danger" onClick={() => submit(clearOverride)}>
+                        Clear Override
+                      </button>
+                    </div>
+                  </section> :
+                  <section className="editor-panel day-note-editor">
+                    <p className="note">
+                      Add a short note for the whole day.
+                    </p>
+
+                    <div className="day-note-editor-grid">
+                      <label>
+                        Day
+                        <select
+                          value={editDayNoteIndex ?? ""}
+                          onChange={(e) => {
+                            if (!e.target.value) {
+                              setEditDayNoteIndex(null);
+                              setEditDayNote("");
+                              return;
+                            }
+                            const dayIndex = Number(e.target.value);
+                            loadDayNoteIntoEditor(dayIndex);
+                          }}
+                        >
+                          <option value="">Select a day</option>
+                          {DAYS.map((day) => (
+                            <option key={day.dayIndex} value={day.dayIndex}>
+                              {day.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="day-note-input-label">
+                        Day Note
+                        <input
+                          value={editDayNote}
+                          onChange={(e) => setEditDayNote(e.target.value)}
+                          placeholder={weekNote(selectedWeek, editDayNoteIndex) || "e.g. Staff Meeting / New Meds"}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="editor-actions">
+                      <button type="button" className="weekly-save" onClick={() => submit(() => writeDayNote(false))} disabled={!editDayNoteIndex}>
+                        Save Day Note
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => submit(() => writeDayNote(true))}
+                        disabled={!editDayNoteIndex}
+                      >
+                        Clear Day Note
+                      </button>
+                    </div>
+                  </section>}
+              </WeeklyEditDialog>
             )}
           </>
         )}

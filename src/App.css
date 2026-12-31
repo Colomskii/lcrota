@@ -4262,3 +4262,113 @@ html[data-rota-theme="dark"] .base-bin { color-scheme: dark; background: #272727
   html[data-rota-theme="dark"] .lc-passkey-tip { background:#2d2d2e; color:#efefef; border-color:#555; }
 }
 @media print { .lc-passkey-tip { display:none !important; } }
+
+@media screen {
+  .lc-passkey-tip .lc-tip-stop {
+    display: block;
+    margin: 6px 0 0;
+    background: transparent;
+    color: inherit;
+    box-shadow: none;
+    font: 600 13px/1.5 system-ui, sans-serif;
+    text-decoration: none;
+    border: 1px solid currentColor; border-radius: 8px; padding: 7px 12px;
+    cursor: pointer;
+  }
+  .lc-passkey-tip .lc-tip-stop:disabled { opacity: .65; cursor: wait; }
+}
+
+.rota-header .lc-passkey-tip p { text-decoration: none; }
+@media screen {
+  html:has(dialog.weekly-edit[open]) { overflow: hidden; }
+  dialog.weekly-edit {
+    box-sizing: border-box;
+    width: min(680px, calc(100vw - 24px));
+    max-width: none;
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: #f7f4ef;
+    color: #222;
+    border: 1px solid #bdb6ab;
+    border-radius: 16px;
+    box-shadow: 0 16px 56px #0005;
+    text-align: left;
+  }
+  dialog.weekly-edit::backdrop { background: rgb(0 0 0 / 55%); }
+  html[data-rota-theme="dark"] dialog.weekly-edit {
+    background: #282828; color: #eee; border-color: #575757; color-scheme: dark;
+  }
+  .weekly-edit > header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 20px; border-bottom: 1px solid #8886;
+  }
+  dialog.weekly-edit #weekly-edit-title { color: inherit; -webkit-text-fill-color: currentColor; font-size: 21px; margin: 0 0 4px; }
+  .weekly-edit header span { font-size: 14px; opacity: .8; }
+  .weekly-edit header button {
+    width: 36px; height: 36px; border: 1px solid #8888; border-radius: 50%;
+    appearance: none; position: relative; box-sizing: border-box; flex: 0 0 36px;
+    font-size: 0; padding: 0; background: transparent; color: inherit; cursor: pointer;
+  }
+  .weekly-edit header button::before, .weekly-edit header button::after {
+    content: ""; position: absolute; inset: 0; margin: auto;
+    width: 16px; height: 2px; border-radius: 1px; background: currentColor;
+    transform: rotate(45deg);
+  }
+  .weekly-edit header button::after { transform: rotate(-45deg); }
+  .weekly-edit .editor-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.36fr) minmax(0, .8fr);
+  }
+  .weekly-edit fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+  .weekly-edit .editor-panel { margin: 0; border: none; background: transparent; }
+  .weekly-edit label { min-width: 0; }
+  .weekly-edit input, .weekly-edit select { min-width: 0; box-sizing: border-box; width: 100%; }
+  .weekly-edit .rota-staff-options { position: static; max-height: min(230px, 32dvh); }
+  .weekly-edit .editor-actions { justify-content: flex-end; flex-wrap: wrap; }
+  .weekly-edit .editor-actions button { border-radius: 9px; }
+  .weekly-edit .editor-actions .weekly-save { background: #1565b4; color: #fff; border: 1px solid #115497; font-weight: 600; }
+  .weekly-edit .note { margin-top: 0; }
+  .weekly-edit > p { margin: 0 20px 18px; font-weight: 600; }
+  .weekly-edit :disabled { cursor: wait; }
+  @media (max-width: 768px) {
+    .weekly-edit > header { padding: 12px 14px; }
+    .weekly-edit .editor-grid {
+      grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+      column-gap: 10px;
+    }
+    .weekly-edit .editor-grid label:last-child { grid-column: 1 / -1; }
+    .weekly-edit .editor-actions { gap: 8px; }
+    .weekly-edit .editor-actions button { padding: 10px; }
+  }
+  @media (min-width: 360px) and (max-width: 430px) {
+    .weekly-edit .editor-panel .editor-grid select {
+      padding-inline: 8px 26px;
+      background-position: right 6px center;
+    }
+  }
+  @media (min-width: 360px) and (max-width: 389px) {
+    .weekly-edit .editor-panel:not(.day-note-editor) { padding-inline: 9px; }
+    .weekly-edit .editor-grid { grid-template-columns: minmax(0, 43fr) minmax(0, 57fr); gap: 12px 8px; }
+    .weekly-edit .editor-panel .editor-grid select { padding-inline: 6px 22px; background-position: right 4px center; }
+  }
+  @media (max-width: 359px) {
+    .weekly-edit .editor-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+}
+@media print { dialog.weekly-edit, dialog.weekly-edit::backdrop { display:none !important; } }
+
+/* Keep the mobile weekly rota canvas continuous at the bottom of the page. */
+@media screen and (max-width: 768px) {
+  html:has(.weekly-header) { background-color: #e9e9e9; }
+  html[data-rota-theme="dark"]:has(.weekly-header) { background-color: #141414; }
+  body:has(.weekly-header),
+  #root:has(.weekly-header),
+  .page:has(.weekly-header) {
+    background-color: inherit;
+    border-bottom-color: transparent;
+  }
+  #root:has(.weekly-header) { border-inline-color: transparent; }
+}

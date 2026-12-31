@@ -221,6 +221,32 @@ async function removeKey(req, svc, cfg, body) {
   return { ok: true };
 }
 
+// Use a separate private document so replacing a credential map never
+// resets reminders. Transaction retries serialise simultaneous device logins.
+const REMINDER_WEEK = 7 * 24 * 60 * 60 * 1000;
+async function passkeyReminder(req, svc, cfg, optOut) {
+  const state = await caller(req, svc, cfg);
+  const account = accountsRef(svc, state.uid);
+  const preference = account.collection("preferences").doc("setupReminder");
+  return svc.db.runTransaction(async tx => {
+    const saved = (await tx.get(preference)).data() || {};
+    const now = Date.now();
+    const first = saved.firstShownAt;
+    const canStop = Number.isFinite(first) && now >= first + 2 * REMINDER_WEEK;
+    if (saved.stopped === true) return { show: false, stopped: true };
+    if (optOut) {
+      if (!canStop) fail("Reminder preferences are available after two weeks.", 403);
+      tx.update(preference, { stopped: true });
+      return { show: false, stopped: true };
+    }
+    if (now < saved.lastShownAt + REMINDER_WEEK) return { show: false };
+    const keys = keyMap(await tx.get(account));
+    if (Object.values(keys).some(key => bindingMatches(key, state, cfg))) return { show: false };
+    tx.set(preference, { firstShownAt: first ?? now, lastShownAt: now });
+    return { show: true, canStop };
+  });
+}
+
 // Netlify Functions v2 (Request / Response); no CORS or cross-origin enrollment.
 export default async function handler(req, context) {
   try {
@@ -244,6 +270,8 @@ export default async function handler(req, context) {
       }
       catch (error) { if (error.status === 401 || error.status === 403) return json({ eligible: false, reason: error.message }); throw error; }
     }
+    if (body.action === "setupReminder" || body.action === "stopReminders")
+      return json(await passkeyReminder(req, svc, cfg, body.action === "stopReminders"));
     await rateLimit(svc, cfg, context?.ip);
     switch (body.action) {
       case "registerStart": return json(await registerStart(req, svc, cfg));
