@@ -4206,3 +4206,59 @@ html[data-rota-theme="dark"] .base-bin { color-scheme: dark; background: #272727
   font-weight: 400;
   line-height: 1.4;
 }
+
+/* Optional passkeys: no changes to the existing navigation or print layout. */
+@media screen {
+  .passkey-login { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .passkey-divider { display: flex; align-items: center; gap: 12px; color: var(--rota-muted-text, #555); font-size: 12px; }
+  .passkey-divider::before, .passkey-divider::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .25; }
+  .passkey-login-button { width: 100%; font-weight: 600 !important; }
+  .passkey-overlay { z-index: 1000; }
+  .passkey-modal { width: 430px; max-width: 94vw; max-height: 85vh; overflow-y: auto; box-sizing: border-box; text-align: left; }
+  .passkey-modal p { line-height: 1.4; font-size: 14px; }
+  .passkey-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .passkey-heading-row h2 { margin: 0; }
+  .passkey-muted { color: var(--rota-muted-text, #555); font-size: 12px !important; }
+  .passkey-error { color: var(--rota-error-text, #a00020); font-size: 13px; line-height: 1.4; margin: 4px 0; overflow-wrap: anywhere; }
+  .passkey-list { list-style: none; margin: 12px 0; padding: 0; }
+  .passkey-list li { border-top: 1px solid rgba(128,128,128,.3); padding: 9px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .passkey-list li > div { min-width: 0; overflow-wrap: anywhere; }
+  .passkey-list small { display: block; color: var(--rota-muted-text, #555); margin-top: 3px; }
+  .passkey-name-label { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-size: 13px; }
+  .passkey-name-label input { padding: 8px; font: inherit; min-width: 0; box-sizing: border-box; }
+  .passkey-add-button { width: 100%; }
+}
+@media print { .passkey-settings-button, .passkey-overlay, .passkey-login { display: none !important; } }
+
+@media screen {
+  .login-panel .passkey-login-button {
+    appearance: none; -webkit-appearance: none; display: inline-flex;
+    align-items: center; justify-content: center; gap: 9px;
+    box-sizing: border-box; min-height: 45px; padding: 10px 14px;
+    color: #fff; -webkit-text-fill-color: currentColor;
+    background: linear-gradient(#292a2e, #17181b); border: 1px solid #121316;
+    border-radius: 9px; font-size: 16px; letter-spacing: -.015em;
+    box-shadow: inset 0 1px 0 #ffffff20, 0 1px 2px #0002;
+    transition: filter .15s ease, transform .15s ease;
+  }
+  html[data-rota-theme="dark"] .login-panel .passkey-login-button {
+    color: #17181b; background: linear-gradient(#fff,#e5e5e7); border-color: #ddd;
+  }
+  .lc-face-scan { flex: none; }
+  .passkey-login-button:focus-visible { outline: 3px solid #3686ec; outline-offset: 3px; }
+  .passkey-login-button:enabled:hover { filter: brightness(1.12); }
+  .passkey-login-button:enabled:active { transform: translateY(1px); filter: brightness(.91); }
+  .passkey-login-button:disabled { opacity: .65; cursor: progress; }
+}
+@media screen {
+  .auth-identity > .theme-toggle, .lc-passkey-tip > .theme-toggle { box-sizing: border-box; width: 24px; height: 24px; min-height: 24px; min-width: 24px; }
+  .auth-identity > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .lc-passkey-tip { display: flex; align-items: flex-start; gap: 10px; box-sizing: border-box;
+    max-width: 530px; margin: 0 auto 16px; padding: 12px; border: 1px solid #d4cfc6;
+    background: #f6f3ed; color: #292927; border-radius: 12px; font: 14px/1.4 system-ui, sans-serif; text-align: left; }
+  .lc-passkey-tip p { margin: 3px 0 0; color: inherit; font: 13px/1.45 system-ui, sans-serif; }
+  .lc-passkey-tip .lc-tip-close { background: transparent; color: inherit; border: none;
+    font: 21px/1 system-ui; padding: 0; min-width: 24px; height: 24px; cursor: pointer; }
+  html[data-rota-theme="dark"] .lc-passkey-tip { background:#2d2d2e; color:#efefef; border-color:#555; }
+}
+@media print { .lc-passkey-tip { display:none !important; } }

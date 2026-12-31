@@ -1,3 +1,4 @@
+import { validAccountSession } from "../lib/passkey-session.mjs";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
@@ -60,7 +61,9 @@ async function getAuthenticatedCaller(request) {
   const token = authorization.slice(7);
 
   try {
-    return await auth.verifyIdToken(token, true);
+    const decoded = await auth.verifyIdToken(token, true);
+    if (!await validAccountSession({ auth, db }, decoded)) throw new Error("Expired passkey");
+    return decoded;
   } catch {
     throw Object.assign(new Error("Your session is no longer valid. Please sign in again."), { statusCode: 401 });
   }

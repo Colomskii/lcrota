@@ -10,6 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "firebase": "^9.14.0",
     "firebase-admin": "^14.3.0",
     "jspdf": "^4.2.1",

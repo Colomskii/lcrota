@@ -25,11 +25,13 @@ import {
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  signInWithCustomToken,
   signOut,
   updatePassword,
 } from "firebase/auth";
 import { db, auth } from "./firebase";
 import "./App.css";
+import { passkeySupported, passkeyRequest, authenticatePasskey, registerPasskey, passkeyError } from "./passkeyClient";
 import lcMonogram from "./assets/lc-monogram.png";
 
 // Firestore may leave a server read pending indefinitely when mobile Safari
@@ -1068,6 +1070,14 @@ function WeekNavigation({ children, daysRef, ready, editor }) {
   return <div className="week-nav" ref={row}>{children}</div>;
 }
 
+function PasskeyIcon() {
+  return (<svg className="lc-face-scan" aria-hidden="true" viewBox="0 0 24 24" width="21" height="21"
+                  fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M8 2.5H5.5a3 3 0 0 0-3 3V8M16 2.5h2.5a3 3 0 0 1 3 3V8M2.5 16v2.5a3 3 0 0 0 3 3H8M21.5 16v2.5a3 3 0 0 1-3 3H16"/>
+                  <path d="M7.7 8.3v2.2m8.6-2.2v2.2M12 8.3v4a1 1 0 0 1-1 1h-.5M8.3 15.8q3.7 3.1 7.4 0"/>
+                </svg>);
+}
+
 function App() {
   const weeklyDaysRef = useRef(null);
   // Store a device-local presentation preference; never write it to Firebase.
@@ -1284,6 +1294,78 @@ function App() {
   const [loadedOverridesForWeek, setLoadedOverridesForWeek] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
+  const [passkeyNotice, setPasskeyNotice] = useState(null);
+  const [passkeyCheck, setPasskeyCheck] = useState(0);
+  const [passkeyDismissed, setPasskeyDismissed] = useState(false);
+  const passkeyEligible = !!user && passkeyNotice?.uid === user.uid && passkeyNotice.eligible === true;
+  const passkeyChecked = !!user && passkeyNotice?.uid === user.uid;
+  const passkeyHint = passkeyEligible && passkeyNotice.hasActive === false && !passkeyDismissed;
+  const hintKey = uid => "lc.passkey.dismissed.v1." + uid;
+  function dismissPasskeyHint() {
+    setPasskeyDismissed(true);
+    try { sessionStorage.setItem(hintKey(user.uid), "1"); } catch { /* memory fallback */ }
+  }
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passwordLoginBusy, setPasswordLoginBusy] = useState(false);
+  const loginInProgress = useRef(false);
+  const [passkeyLoginError, setPasskeyLoginError] = useState("");
+  const [passkeyDialog, setPasskeyDialog] = useState(false);
+  const [passkeyKeys, setPasskeyKeys] = useState([]);
+  const [passkeyLabel, setPasskeyLabel] = useState("");
+  const [passkeyDialogBusy, setPasskeyDialogBusy] = useState(false);
+  const [passkeyMessage, setPasskeyMessage] = useState("");
+  const [passkeyDialogError, setPasskeyDialogError] = useState("");
+  const passkeyOwner = useRef("");
+  const passkeyOperation = useRef(false);
+
+  // This check is deliberately non-blocking: unavailable functions and old
+  // deployments never suppress or delay the existing password login.
+  useEffect(() => {
+    let current = true;
+    if (passkeySupported()) {
+      passkeyRequest("availability").then(result => {
+        if (current) setPasskeyAvailable(result.enabled === true);
+      }).catch(() => {});
+    }
+    return () => { current = false; };
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    setPasskeyNotice(null);
+    try { setPasskeyDismissed(!!user && sessionStorage.getItem(hintKey(user.uid)) === "1"); }
+    catch { setPasskeyDismissed(false); }
+    setPasskeyDialog(false);
+    setPasskeyKeys([]);
+    setPasskeyLabel("");
+    setPasskeyMessage("");
+    setPasskeyDialogError("");
+    setPasskeyDialogBusy(false);
+    passkeyOwner.current = user?.uid || "";
+    if (passkeySupported() && user && !userProfileLoading && userProfile?.accountEnabled !== false &&
+        !userProfile?.mustChangePassword) {
+      passkeyRequest("eligible", {}, user).then(result => {
+        if (!current || auth.currentUser?.uid !== user.uid) return;
+        setPasskeyNotice({ uid: user.uid, eligible: result.eligible === true,
+          hasActive: result.hasActive, reason: result.reason || "Passkeys are unavailable for this account. Check the deployment settings." });
+      }).catch(error => {
+        if (current && auth.currentUser?.uid === user.uid)
+          setPasskeyNotice({ uid: user.uid, eligible: false, reason: passkeyError(error) });
+      });
+    }
+    return () => { current = false; };
+  }, [user?.uid, userProfileLoading, userProfile?.role,
+    userProfile?.accountEnabled, userProfile?.mustChangePassword, passkeyCheck]);
+
+  useEffect(() => {
+    if (!passkeyDialog) return;
+    const closeOnEscape = event => {
+      if (event.key === "Escape" && !passkeyOperation.current) setPasskeyDialog(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [passkeyDialog]);
   const logoutTimer = useRef(null);
   const warningTimer = useRef(null);
   const countdownInterval = useRef(null);
@@ -5121,7 +5203,10 @@ function App() {
 
   async function login(event) {
     event.preventDefault();
-
+    if (loginInProgress.current) return;
+    loginInProgress.current = true;
+    setPasswordLoginBusy(true);
+    setPasskeyLoginError("");
     const email = usernameToEmail(username);
 
     try {
@@ -5130,7 +5215,81 @@ function App() {
     } catch (error) {
       alert("Login failed. Check username and password.");
       console.error(error);
+    } finally {
+      loginInProgress.current = false;
+      setPasswordLoginBusy(false);
     }
+  }
+
+  async function loginWithPasskey() {
+    if (loginInProgress.current || !passkeyAvailable) return;
+    loginInProgress.current = true;
+    setPasskeyBusy(true);
+    setPasskeyLoginError("");
+    try {
+      const token = await authenticatePasskey();
+      if (auth.currentUser) throw new Error("An account is already signed in.");
+      await signInWithCustomToken(auth, token);
+      setPassword("");
+      setUsername("");
+    } catch (error) {
+      setPasskeyLoginError(passkeyError(error));
+    } finally {
+      loginInProgress.current = false;
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function runPasskeyOperation(operation, options = {}) {
+    const current = auth.currentUser;
+    if (!current || !passkeyEligible || passkeyOperation.current) return;
+    const owner = current.uid;
+    passkeyOperation.current = true;
+    setPasskeyDialogBusy(true);
+    setPasskeyDialogError("");
+    setPasskeyMessage("");
+    const stillSame = () => auth.currentUser?.uid === owner && passkeyOwner.current === owner;
+    try {
+      await operation(current);
+      if (!stillSame()) return;
+      const result = await passkeyRequest("list", {}, current);
+      if (stillSame()) {
+        if (!Array.isArray(result.keys)) throw new Error("Unable to verify your passkeys. Please retry.");
+        setPasskeyKeys(result.keys);
+        setPasskeyNotice({ uid: owner, eligible: true, hasActive: result.keys.some(key => key.active) });
+        if (options.message) setPasskeyMessage(options.message);
+        if (options.clearLabel) setPasskeyLabel("");
+      }
+    } catch (error) {
+      if (stillSame()) setPasskeyDialogError(passkeyError(error));
+    } finally {
+      passkeyOperation.current = false;
+      // A logout or account switch can happen while the OS prompt is open.
+      setPasskeyDialogBusy(false);
+    }
+  }
+
+  function openPasskeySettings() {
+    if (passkeyOperation.current) return;
+    setPasskeyDialog(true);
+    setPasskeyKeys([]);
+  }
+  useEffect(() => {
+    if (passkeyDialog && passkeyEligible) runPasskeyOperation(async () => {});
+  }, [passkeyDialog, passkeyEligible]);
+
+
+  function addOwnPasskey() {
+    runPasskeyOperation(current => registerPasskey(current, passkeyLabel, () => auth.currentUser?.uid === current.uid), {
+      message: "Passkey added. You can still sign in with your chosen password.", clearLabel: true,
+    });
+  }
+
+  function removeOwnPasskey(key) {
+    if (!window.confirm("Remove this passkey from your Longcroft account? Your password will remain unchanged.")) return;
+    runPasskeyOperation(current => passkeyRequest("remove", { keyId: key.id }, current), {
+      message: "Passkey removed. If it remains in your device's password manager, you can delete it there too.",
+    });
   }
 
   async function logout() {
@@ -5696,8 +5855,19 @@ function App() {
               />
             </label>
 
-            <button type="submit">Login</button>
+            <button type="submit" disabled={passkeyBusy || passwordLoginBusy}>{passwordLoginBusy ? "Signing in…" : "Login"}</button>
           </form>
+          {passkeyAvailable && (
+            <div className="passkey-login">
+              <div className="passkey-divider"><span>or</span></div>
+              <button type="button" className="passkey-login-button" onClick={loginWithPasskey}
+                disabled={passkeyBusy || passwordLoginBusy}>
+                <PasskeyIcon />
+                <span>{passkeyBusy ? "Verifying Passkey…" : "Sign in with Passkey"}</span>
+              </button>
+              {passkeyLoginError && <p className="passkey-error" role="alert">{passkeyLoginError}</p>}
+            </div>
+          )}
         </section>
       </main>
     );
@@ -5799,6 +5969,9 @@ function App() {
               </strong>
               </span>
               {themeToggle}
+              {passkeySupported() && <button type="button" className="theme-toggle passkey-settings-button"
+                aria-label="Manage passkeys" title="Manage passkeys" aria-haspopup="dialog"
+                onClick={openPasskeySettings}><PasskeyIcon /></button>}
             </span>
           <div className={`auth-actions ${isEditor && adminView !== "payroll" ? "auth-actions-editor" : ""}`}>
             {!isIndividualStaff && (adminView === "weekly" || adminView === "base" || adminView === "payroll") && (
@@ -5862,6 +6035,13 @@ function App() {
             )}
           </div>
         </div>
+          {passkeyHint && !passkeyDialog && <aside className="lc-passkey-tip" aria-label="Passkey setup">
+            <button type="button" className="theme-toggle" aria-label="Open passkey setup" onClick={openPasskeySettings}><PasskeyIcon /></button>
+            <div><strong>Sign in faster with a passkey</strong>
+              <p>Tap the face icon beside the sun or moon, then choose <b>Add passkey</b>. Your password will still work.</p>
+            </div>
+            <button type="button" className="lc-tip-close" aria-label="Dismiss passkey tip" onClick={dismissPasskeyHint}>×</button>
+          </aside>}
           {isAdmin && auditOpen && <div className="audit-backdrop" onClick={() => setAuditOpen(false)}>
             <section className="audit-dialog" role="dialog" aria-modal="true" aria-label="Audit log"
               onClick={event => event.stopPropagation()}>
@@ -8230,6 +8410,44 @@ function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {passkeyDialog && (
+        <div className="modalOverlay passkey-overlay" onClick={() => !passkeyDialogBusy && setPasskeyDialog(false)}>
+          <section className="modal passkey-modal" role="dialog" aria-modal="true" aria-labelledby="passkey-heading"
+            onClick={event => event.stopPropagation()}>
+            <div className="passkey-heading-row">
+              <h2 id="passkey-heading">Passkeys</h2>
+              <button type="button" autoFocus disabled={passkeyDialogBusy} onClick={() => setPasskeyDialog(false)}>Close</button>
+            </div>
+            {!passkeyChecked ? <p role="status">Checking passkeys…</p> : !passkeyEligible ? <>
+              <p className="passkey-error" role="alert">{passkeyNotice.reason}</p>
+              <button type="button" onClick={() => { setPasskeyDialog(false); setPasskeyCheck(n => n + 1); }}>Recheck account</button>
+            </> : <>
+            <p>Use Face ID, Touch ID or your device's security method to sign in. Your existing password will still work.</p>
+            <p className="passkey-muted">For security, adding or removing passkeys requires a password sign-in within the last five minutes.</p>
+            {passkeyKeys.length > 0 && <ul className="passkey-list">
+              {passkeyKeys.map(key => <li key={key.id}>
+                <div>
+                  <strong>{key.label}</strong>
+                  <small>{key.active ? "Available for this site" : "Different site or no longer valid"}</small>
+                  <small>Added {key.createdAt ? new Date(key.createdAt).toLocaleDateString("en-GB") : "—"}</small>
+                </div>
+                <button type="button" disabled={passkeyDialogBusy} onClick={() => removeOwnPasskey(key)}>Remove</button>
+              </li>)}
+            </ul>}
+            {!passkeyKeys.length && !passkeyDialogBusy && !passkeyDialogError && <p className="passkey-muted">No registered passkeys.</p>}
+            <label className="passkey-name-label">Passkey name (optional)
+              <input value={passkeyLabel} maxLength={50} placeholder="e.g. My iPhone" disabled={passkeyDialogBusy}
+                onChange={event => setPasskeyLabel(event.target.value)} />
+            </label>
+            <button type="button" className="passkey-add-button" disabled={passkeyDialogBusy}
+              onClick={addOwnPasskey}>{passkeyDialogBusy ? "Please wait…" : "Add passkey"}</button>
+            {passkeyMessage && <p role="status">{passkeyMessage}</p>}
+            {passkeyDialogError && <p className="passkey-error" role="alert">{passkeyDialogError}</p>}
+            </>}
+          </section>
         </div>
       )}
 
