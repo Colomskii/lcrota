@@ -1189,6 +1189,47 @@ function weeklyEditTrigger(enabled, open) {
   } : {};
 }
 
+// Origin-scoped UI hint only. No account data or authentication decisions.
+const PASSKEY_AVAILABLE_AT = "lc.passkey.availableAt.v1";
+const PASSKEY_HINT_LIFETIME = 7 * 24 * 60 * 60 * 1000;
+
+function cachedPasskeyAvailability() {
+  if (!passkeySupported()) return false;
+  try {
+    const timestamp = Number(localStorage.getItem(PASSKEY_AVAILABLE_AT));
+    const age = Date.now() - timestamp;
+    return Number.isSafeInteger(timestamp) && timestamp > 0 && age >= 0 && age < PASSKEY_HINT_LIFETIME;
+  } catch {
+    return false;
+  }
+}
+
+function usePasskeyAvailability() {
+  const [available, setAvailable] = useState(cachedPasskeyAvailability);
+  useEffect(() => {
+    if (!passkeySupported()) return;
+    let current = true;
+    function sync(event) {
+      if (event.key === PASSKEY_AVAILABLE_AT || event.key === null)
+        setAvailable(cachedPasskeyAvailability());
+    }
+    window.addEventListener("storage", sync);
+    passkeyRequest("availability").then(result => {
+      if (!current || typeof result?.enabled !== "boolean") return;
+      setAvailable(result.enabled);
+      try {
+        if (result.enabled) localStorage.setItem(PASSKEY_AVAILABLE_AT, String(Date.now()));
+        else localStorage.removeItem(PASSKEY_AVAILABLE_AT);
+      } catch { /* Storage blocked: use the live result for this visit. */ }
+    }).catch(() => { /* A temporary outage does not renew the cached timestamp. */ });
+    return () => {
+      current = false;
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  return available;
+}
+
 function App() {
   const weeklyDaysRef = useRef(null);
   // Store a device-local presentation preference; never write it to Firebase.
@@ -1405,7 +1446,7 @@ function App() {
   const [loadedOverridesForWeek, setLoadedOverridesForWeek] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
+  const passkeyAvailable = usePasskeyAvailability();
   const [passkeyNotice, setPasskeyNotice] = useState(null);
   const [passkeyCheck, setPasskeyCheck] = useState(0);
   const passkeyEligible = !!user && passkeyNotice?.uid === user.uid && passkeyNotice.eligible === true;
@@ -1423,17 +1464,7 @@ function App() {
   const passkeyOwner = useRef("");
   const passkeyOperation = useRef(false);
 
-  // This check is deliberately non-blocking: unavailable functions and old
-  // deployments never suppress or delay the existing password login.
-  useEffect(() => {
-    let current = true;
-    if (passkeySupported()) {
-      passkeyRequest("availability").then(result => {
-        if (current) setPasskeyAvailable(result.enabled === true);
-      }).catch(() => {});
-    }
-    return () => { current = false; };
-  }, []);
+
 
   useEffect(() => {
     let current = true;
