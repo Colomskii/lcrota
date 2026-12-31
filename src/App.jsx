@@ -32,6 +32,7 @@ import {
 } from "firebase/auth";
 import { db, auth } from "./firebase";
 import "./App.css";
+import useAppUpdate from "./useAppUpdate";
 import { passkeySupported, passkeyRequest, authenticatePasskey, registerPasskey, passkeyError } from "./passkeyClient";
 import lcMonogram from "./assets/lc-monogram.png";
 
@@ -1472,6 +1473,7 @@ function App() {
   const countdownInterval = useRef(null);
   const warningActive = useRef(false);
   const maintenanceStartedRef = useRef(false);
+  const [maintenanceJobs, setMaintenanceJobs] = useState(0);
   const archiveLoadPromiseRef = useRef(null);
   const [showLogoutWarning, setShowLogoutWarning] = useState(false);
   const [countdown, setCountdown] = useState(30);
@@ -4962,6 +4964,7 @@ function App() {
   useEffect(() => {
     if (!user || !initialRotaReady || !isAdmin || maintenanceStartedRef.current) return;
     maintenanceStartedRef.current = true;
+    setMaintenanceJobs(count => count + 1);
     (async () => {
       let currentWeeks = weeks;
       try {
@@ -4980,7 +4983,7 @@ function App() {
       }
       loadSection("archive", () => loadArchiveWeeks())
         .catch((error) => console.error("Archive unavailable", error));
-    })();
+    })().finally(() => setMaintenanceJobs(count => count - 1));
   }, [user, initialRotaReady, isAdmin]);
 
   useEffect(() => {
@@ -5299,6 +5302,7 @@ function App() {
 
     try {
       await signInWithEmailAndPassword(auth, email, password);
+      setUsername("");
       setPassword("");
     } catch (error) {
       alert("Login failed. Check username and password.");
@@ -5870,6 +5874,33 @@ function App() {
     (row) => Number(row.adjustmentHours || 0) !== 0
   );
 
+  // These forms can retain drafts after their tab or sidebar closes.
+  // Once opened, wait for sign-out rather than guessing whether edits were saved.
+  const [holdUpdate, setHoldUpdate] = useState(false);
+  useEffect(() => {
+    if (!user) setHoldUpdate(false);
+    else if (["base", "scheduled", "payroll"].includes(adminView) ||
+      (isEditor && annualLeaveSidebarOpen)) setHoldUpdate(true);
+  }, [user, adminView, isEditor, annualLeaveSidebarOpen]);
+
+  const updateSafe = maintenanceJobs === 0 && !authLoading && !userProfileLoading && !passwordLoginBusy &&
+    !passkeyBusy && !passkeyDialogBusy && !passwordChangeLoading && !accountActionLoading &&
+    !scheduledPublishing && !deletingScheduledWeek && !baseSaving && !binBusy && !archiveSubmitting &&
+    (!user ? !username && !password :
+      initialRotaReady && weeklyRotaReady && adminView === "weekly" && !holdUpdate &&
+      !userProfile?.mustChangePassword && userProfile?.accountEnabled !== false &&
+      !weeklyEditor && !passkeyDialog && !showLogoutWarning && !annualLeaveSidebarOpen &&
+      !upcomingShiftsSidebarOpen && !vacanciesSidebarOpen && !auditOpen && !auditBusy &&
+      !employeeEditorOpen && !accountEmployee && !archiveCandidate && !staffArchiveOpen);
+  const updatePending = useAppUpdate(Boolean(user), updateSafe);
+  const updateNotice = updatePending && (
+    <div role="status" style={{ margin: "10px auto", fontSize: "0.9rem", textAlign: "center" }}>
+      {user && holdUpdate ? "Update available. Save your work and sign out to update." :
+        updateSafe ? "Update available. The app will refresh when idle." :
+        "Update available. Refresh postponed while you’re working."}
+    </div>
+  );
+
   if (authLoading || userProfileLoading) {
     return <main className="page">Loading...</main>;
   }
@@ -5886,6 +5917,7 @@ function App() {
               className="lc-monogram login-monogram"
             />
           <h2>Staff Login</h2>
+          {updateNotice}
           <h1> </h1>
           <form onSubmit={login}>
 
@@ -6089,6 +6121,7 @@ function App() {
             )}
           </div>
         </div>
+          {updateNotice}
           {passkeyEligible && passkeyNotice.hasActive === false && !passkeyDialog &&
             <PasskeyReminder key={user.uid} user={user} openPasskeySettings={openPasskeySettings} />}
           {isAdmin && auditOpen && <div className="audit-backdrop" onClick={() => setAuditOpen(false)}>
