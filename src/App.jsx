@@ -5433,10 +5433,6 @@ function App() {
     setEditNote(override?.note ?? "");
   }
 
-  function loadSelectedCellIntoEditor() {
-    loadCellIntoEditor(editDayIndex, editShift);
-  }
-
   function loadBaseCellIntoEditor(dayIndex, shift) {
     if (!isEditor) return;
 
@@ -6680,10 +6676,6 @@ function App() {
                     </label>
 
                     <div className="editor-actions">
-                      <button type="button" onClick={loadSelectedCellIntoEditor}>
-                        Load Selected Cell
-                      </button>
-
                       <button type="button" className="weekly-save" onClick={() => submit(saveOverride)}>
                         Save Override
                       </button>
