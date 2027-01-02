@@ -4372,3 +4372,41 @@ html[data-rota-theme="dark"] .base-bin { color-scheme: dark; background: #272727
   }
   #root:has(.weekly-header) { border-inline-color: transparent; }
 }
+
+/* Personal payroll summary */
+@media screen {
+  .theme-toggle.my-hours-clock svg { width: 16px; height: 16px; }
+  dialog.my-hours {
+    --mh-line: #d8d3ca; --mh-accent: #e1eee7; --mh-panel: #f5f3ef;
+    position: fixed; inset: 0; margin: auto; padding: 0; box-sizing: border-box;
+    width: min(850px, 94vw); max-width: 94vw; max-height: 90vh; max-height: 90dvh;
+    overflow: auto; overscroll-behavior: contain; background: #fffdf9; color: #252624;
+    border: 1px solid var(--mh-line); border-radius: 18px; text-align: left;
+    font: 15px/1.4 system-ui,sans-serif; box-shadow: 0 16px 60px #0003;
+  }
+  html[data-rota-theme="dark"] dialog.my-hours {
+    background: #232324; color: #f7f5ef; --mh-line: #505052; --mh-panel: #303032; --mh-accent: #204538;
+  }
+  .my-hours::backdrop { background: rgb(0 0 0 / 48%); }
+  .my-hours .mh-body { padding: clamp(16px, 3vw, 26px); }
+  .my-hours .mh-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .my-hours .mh-top h2 { font: 650 21px/1.2 system-ui,sans-serif; color: inherit; margin: 0; }
+  .my-hours button { background: var(--mh-panel); color: inherit; border-radius: 20px; border: 1px solid var(--mh-line); cursor: pointer; padding: 6px 12px; }
+  .my-hours .mh-top button { padding: 0; flex: none; width: 36px; height: 36px; font: 24px/1 system-ui; }
+  .my-hours .mh-body p { font: 13px/1.5 system-ui,sans-serif; color: var(--rota-muted-text); margin: 12px 0 0; text-align: left; }
+  .my-hours .mh-body .mh-period { font-size: 15px; margin: 2px 0 18px; }
+  .my-hours .mh-name { overflow-wrap: anywhere; font-size: 16px; }
+  .my-hours dl { margin: 8px 0 0; display: grid; grid-template-columns: repeat(8,1fr); background: var(--mh-panel); border: 1px solid var(--mh-line); border-radius: 12px; overflow: hidden; }
+  .my-hours dl > div { text-align: center; padding: 12px 3px; }
+  .my-hours .mh-total { background: var(--mh-accent); }
+  .my-hours dt { font-size: 13px; }
+  .my-hours dd { margin: 4px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+  @media (max-width: 810px) {
+    dialog.my-hours { width: min(94vw, 450px); }
+    .my-hours dl { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .my-hours dl > div { padding: 9px; }
+    .my-hours dd { font-size: 17px; margin: 0; }
+  }
+}
+@media print { dialog.my-hours, dialog.my-hours::backdrop { display: none !important; } }
+.rota-header dialog.my-hours h2, .rota-header dialog.my-hours p { text-decoration: none; }

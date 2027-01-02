@@ -1230,6 +1230,84 @@ function usePasskeyAvailability() {
   return available;
 }
 
+function MyHours({ user }) {
+  const dialog = useRef(null);
+  const request = useRef(null);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function openHours() {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setResult(null);
+    setError("");
+    if (!dialog.current.open) dialog.current.showModal();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch("/.netlify/functions/my-hours", {
+        method: "POST", headers: { Authorization: "Bearer " + token },
+        cache: "no-store", signal: controller.signal
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      const data = await response.json();
+      if (request.current === controller && auth.currentUser?.uid === user.uid) setResult(data);
+    } catch (err) {
+      if (request.current === controller) setError(err.message === "403"
+        ? "Your employee link could not be verified. Please contact your manager."
+        : "We couldn’t load your hours. Please try again.");
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  const row = result?.row;
+  const metrics = row ? [
+    ["Shifts",row.shiftsWorked], ["Worked",formatPayrollHours(row.workedHours)],
+    ["A/L",formatPayrollHours(row.annualLeaveHours)],
+    ["Sick",formatPayrollHours(row.sicknessHours)],
+    ["Adj.",formatPayrollHours(row.adjustmentHours,true)],
+    ["Accounted",formatPayrollHours(row.accountedHours)],
+    ["Contract",formatPayrollHours(row.contractedHours)],
+    ["Variance",formatPayrollHours(row.varianceHours,true)]
+  ] : [];
+
+  return <>
+    <button type="button" className="theme-toggle my-hours-clock" aria-haspopup="dialog"
+      aria-label="My payroll hours" title="My payroll hours" onClick={openHours}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+        strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/></svg>
+    </button>
+    <dialog className="my-hours" ref={dialog} aria-labelledby="my-hours-title"
+      onClose={() => { request.current?.abort(); request.current = null; setResult(null); }}
+      onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
+      <div className="mh-body">
+        <div className="mh-top">
+          <h2 id="my-hours-title">My payroll hours</h2>
+          <button type="button" aria-label="Close my payroll hours" onClick={() => dialog.current.close()}>×</button>
+        </div>
+        <div aria-live="polite">
+          {error ? <p>{error} <button type="button" onClick={openHours}>Retry</button></p>
+            : !result ? <p>Loading your hours…</p> : <>
+            <p className="mh-period">{formatAnnualLeaveDate(result.start)} – {formatAnnualLeaveDate(result.end)}</p>
+            {row ? <>
+              <strong className="mh-name">{row.displayName}</strong>
+              <dl>{metrics.map(([label,value]) =>
+                <div key={label} className={label === "Accounted" ? "mh-total" : ""}>
+                  <dt>{label}</dt><dd>{value}</dd>
+                </div>)}</dl>
+              {row.overridden && <p>Worked hours include overrides. Original rota total {formatPayrollHours(row.rotaWorkedHours)}.</p>}
+              <p>These figures include upcoming shifts and may change due to sickness, adjustments or other rota changes. Sick hours are excluded from accounted hours and variance.</p>
+            </> : <p>No hourly payroll applies to you for this period.</p>}
+          </>}
+        </div>
+      </div>
+    </dialog>
+  </>;
+}
+
 function App() {
   const weeklyDaysRef = useRef(null);
   // Store a device-local presentation preference; never write it to Firebase.
@@ -6085,6 +6163,10 @@ function App() {
               {passkeySupported() && <button type="button" className="theme-toggle passkey-settings-button"
                 aria-label="Manage passkeys" title="Manage passkeys" aria-haspopup="dialog"
                 onClick={openPasskeySettings}><PasskeyIcon /></button>}
+              {hasPersonalUpcomingShifts && linkedEmployeeId && !isDeveloper &&
+                ["staff", "senior", "editor"].includes(accountRole) &&
+                userProfile?.accountEnabled === true && !userProfile.mustChangePassword &&
+                <MyHours key={JSON.stringify([user.uid, linkedEmployeeId])} user={user} />}
             </span>
           <div className={`auth-actions ${isEditor && adminView !== "payroll" ? "auth-actions-editor" : ""}`}>
             {!isIndividualStaff && (adminView === "weekly" || adminView === "base" || adminView === "payroll") && (
