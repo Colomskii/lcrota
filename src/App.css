@@ -4410,3 +4410,27 @@ html[data-rota-theme="dark"] .base-bin { color-scheme: dark; background: #272727
 }
 @media print { dialog.my-hours, dialog.my-hours::backdrop { display: none !important; } }
 .rota-header dialog.my-hours h2, .rota-header dialog.my-hours p { text-decoration: none; }
+
+@media screen {
+  .theme-toggle.my-hours-clock svg { stroke-width: 1.55; }
+  .my-hours .mh-top button {
+    display: inline-grid;
+    place-items: center;
+    grid-template: 1fr / 1fr;
+    box-sizing: border-box;
+    appearance: none;
+    -webkit-appearance: none;
+    font-size: 0;
+  }
+  .my-hours .mh-top button::before,
+  .my-hours .mh-top button::after {
+    content: "";
+    grid-area: 1 / 1;
+    width: 14px;
+    height: 2px;
+    background: currentColor;
+    border-radius: 1px;
+    transform: rotate(45deg);
+  }
+  .my-hours .mh-top button::after { transform: rotate(-45deg); }
+}
